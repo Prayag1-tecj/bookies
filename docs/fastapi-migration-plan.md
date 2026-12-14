@@ -10,7 +10,10 @@
 
 1. **The live site keeps working the whole time.** Render deploys from `main`, so all the work happens on the `migrate/fastapi` branch. `main` is only touched at cutover (Phase 9).
 2. **The frontend is not rewritten.** The new backend keeps the same URLs and the same JSON shapes, so the React app works without changes. The only exception is optional and called out in Phase 7.
-3. **The existing data stays where it is.** FastAPI reads the same Neon tables that Django created. Nothing gets copied or exported. pgvector is added as a new column next to the old JSON one.
+3. **Develop on a local database, launch on a fresh cloud one.**
+   - All development and benchmarks run on a local PostgreSQL 18 with pgvector. Heavy tests then cost no cloud quota.
+   - At go-live (Phase 9), the app gets a **brand-new** free cloud database: Supabase, or Neon under another account.
+   - The old Neon data (5 test users, 6 test books) isn't carried over, so FastAPI gets a clean schema of its own.
 4. **We push to GitHub after every real step.** Each step is a small commit, pushed straight away, with a clear message.
 5. **We measure before and after.** The `evaluate_rag` harness and the 29-second baseline from `debugging-and-improvements/001` let us prove the speed-up.
 
@@ -18,7 +21,7 @@
 
 ## Decisions made
 
-- **One backend, one switch-over, not Django and FastAPI running side by side in production.** The backend is only about 1,000 lines with one developer. Running both would mean two Render services (twice the cold starts on the free plan), a frontend that calls two different base URLs, two ORMs writing the same tables, and shared login handling. Building on a branch with the same database, the same API, a staging service and a one-click rollback gives the same safety with much less work.
+- **One backend, one switch-over, not Django and FastAPI running side by side in production.** The backend is only about 1,000 lines with one developer. Running both would mean two Render services (twice the cold starts on the free plan), a frontend that calls two different base URLs, two ORMs writing the same tables, and shared login handling. Building on a branch with the same API, a staging service and a one-click rollback gives the same safety with much less work.
 - **FastAPI, not Django Ninja.** Django Ninja (Django plus Pydantic) would be a smaller change. The goal here is a FastAPI backend with pgvector, though, and the whole backend is small enough to move.
 - **Vertical slices (`features/<name>/`), not one folder per technical layer.** The goal is a codebase that scales: features are added or changed on their own, the slices have clear boundaries, and ingestion can later be split into its own worker. Because each slice keeps its own models, everything a feature needs is in one place.
 - **Every upload is converted to Markdown.** The pipeline is "any file → Markdown → chunks → embeddings", so there's one chunker and the document's structure (headings, pages) is kept. A newer format is being researched; it can be swapped in at that one step if it beats Markdown on our evals.
@@ -29,8 +32,8 @@
 
 | Need | Free choice | Free-tier limit to keep in mind |
 |---|---|---|
-| Database + vectors | **Neon Postgres** (already used) with the `vector` extension | 0.5 GB storage, and the database sleeps when idle. One chunk's vector is about 1.5 KB, which is tiny. |
-| Safe dev database | A **Neon branch**: a free copy-on-write copy of production | Lets us experiment without touching live data. |
+| Dev database + vectors | **Local PostgreSQL 18** with **pgvector 0.8.7**, built from source with the free VS Build Tools | No limits, and no cloud traffic. |
+| Production database | **Supabase** or **Neon** free plan, a fresh project, with pgvector enabled | About 0.5 GB of storage and **about 5 GB of data transfer a month**. Going over pauses the *whole project*, branches included. That happened once, in Phase 0.5. |
 | Backend hosting | **Render free web service** (already used) | 512 MB RAM, sleeps after 15 minutes of no traffic, 750 hours a month. |
 | Frontend hosting | **Vercel** (already used) | No change needed. |
 | LLM | **Gemini 2.5 Flash, free tier** (already used) | Requests per minute and per day are rate-limited. |
@@ -109,15 +112,19 @@ How Django pieces map to FastAPI:
 ### Phase 0: Preparation and safety
 **What:** Set up a safe place to work. Nothing in the app changes yet.
 - Create the `migrate/fastapi` branch and commit this plan.
-- In the Neon dashboard, create a branch called `dev` from production. You'll do this part yourself; I'll tell you where to click.
-- Turn on pgvector in `dev` with `CREATE EXTENSION vector;`.
+- Set up a dev database:
+  - *First attempt:* a Neon `dev` branch. It was abandoned after the benchmark used up the project's free data transfer (see Phase 0.5).
+  - *Now:* a local `bookies_dev` database on PostgreSQL 18, with pgvector built from source.
+  - Its address goes in the git-ignored `backend/.env.dev`, with `DB_SSL_REQUIRE=False`.
 - Convert `backend/requirements.txt` from UTF-16 to normal UTF-8.
 
-**Why:** if something goes wrong in `dev`, production users notice nothing.
+**Why:** experiments never touch production, and on a local database they cost nothing.
 **Push:** `docs: add FastAPI migration plan`, then `chore: convert requirements.txt to UTF-8`.
 
 ### Phase 0.5: Baseline evals of the current Django app
-**What:** Measure today's product before changing anything, so every later improvement is a number and not a feeling. Everything runs locally against the Neon `dev` branch, on the same machine, with the same book and the same questions. That is exactly how it will be rerun after the migration.
+**What:** Measure today's product before changing anything, so every later improvement is a number and not a feeling. Everything runs against the local `bookies_dev` database, on the same machine, with the same book and the same questions. That is exactly how it will be rerun after the migration.
+
+> **Lesson learned:** the first attempt ran against a Neon branch. Every question downloaded about 75 MB (the over-fetch bug), and about 130 questions used up the project's free 5 GB a month of data transfer. Neon then paused the whole project, *production included*. Rule from now on: **estimate the cloud cost of a test (data transfer, compute, API calls) before running it**, and run heavy tests locally.
 
 | Area | What we measure | Tool |
 |---|---|---|
@@ -132,7 +139,7 @@ How Django pieces map to FastAPI:
 - **Result files** go in `evaluation/results/` (git-ignored). Only the summary numbers get published.
 
 **Why:** it makes the before/after comparison trustworthy, and it gives you real numbers for your profile.
-**Push:** `test(eval): ingestion and HTTP benchmarks`, `docs: baseline eval results (Django)`
+**Push:** `test(eval): ingestion and HTTP benchmarks`, `docs: Django baseline results` (written to `debugging-and-improvements/002-django-baseline.md`)
 
 ### Phase 1: FastAPI skeleton
 **What:** A minimal FastAPI app with the `core/` folder (config, database setup, dependencies) and an empty `features/` folder. It answers `GET /api/health/` exactly as Django does today and allows CORS for the Vercel and localhost origins.
@@ -140,32 +147,31 @@ How Django pieces map to FastAPI:
 **You'll learn:** how a FastAPI app starts, what uvicorn is, and the automatic docs page at `/docs`.
 **Push:** `feat(api): FastAPI skeleton with health check`
 
-### Phase 2: Database layer
-**What:** Describe the existing Django tables in SQLAlchemy, each in the `models.py` of the slice that owns it:
+### Phase 2: Database layer (fresh schema)
+**What:** A clean schema of our own, created by Alembic from the first migration. Each table lives in the `models.py` of the slice that owns it:
 
 | Slice | Tables |
 |---|---|
-| `auth` | `auth_user`, `users_userprofile` |
-| `books` | `books_book` |
-| `ingestion` | `books_document`, `books_chunk`, `books_chunkembedding` |
-| `chat` | `chat_chatsession`, `chat_chatmessage` |
+| `auth` | `users` (plan and usage counters included, so no separate profile table) |
+| `books` | `books` |
+| `ingestion` | `documents`, and `chunks` with the embedding as a `vector(384)` column right on the chunk |
+| `chat` | `chat_sessions`, `chat_messages` |
 
-The table names stay the same so the data doesn't move. Then set up Alembic and mark the current schema as the starting point ("stamp"), without changing anything.
-**Why:** FastAPI can then read and write the same data Django uses, and no migration of the data is needed.
+The first Alembic migration also runs `CREATE EXTENSION IF NOT EXISTS vector`.
+**Why:** production starts on a fresh database, so we don't have to copy Django's table layout. Storing the embedding directly on the chunk removes a join and a whole table.
 **You'll learn:** ORM models, database sessions, and what Alembic migrations are.
-**Push:** `feat(db): SQLAlchemy models for existing tables + Alembic baseline`
+**Push:** `feat(db): SQLAlchemy models + initial Alembic migration`
 
 ### Phase 3: Authentication (`features/auth`)
 **What:** Rebuild register, login, refresh and profile:
 - Login returns `{access, refresh}` exactly as simplejwt did.
 - A `get_current_user` dependency protects private routes.
-- New users automatically get a `UserProfile` (this replaces the Django signal).
-- The login code checks Django's `pbkdf2_sha256` password hashes using Python's built-in `hashlib`, so every existing user can still log in with their current password.
+- New users start with the default plan and zeroed counters (this replaces the Django signal).
+- Passwords are hashed with a standard, well-tested algorithm (`pwdlib` with Argon2, or bcrypt). Tokens are HS256 JWTs signed with PyJWT, with `exp` and `token_type`.
+- The production database is fresh, so there are no old Django passwords or tokens to stay compatible with. Everyone registers on the new app.
 
-- Tokens are signed and checked exactly as simplejwt does it: HS256, the same `SECRET_KEY`, and the claims `user_id`, `token_type` and `jti`. So tokens issued by Django keep working after cutover and nobody gets logged out.
-
-**Why:** every other endpoint needs to know who is calling it, and one shared token format means there is only ever one login system.
-**Push:** `feat(auth): register/login/refresh/profile with Django-compatible passwords`
+**Why:** every other endpoint needs to know who is calling it.
+**Push:** `feat(auth): register/login/refresh/profile`
 
 ### Phase 4: Ingestion and books (`features/ingestion`, `features/books`)
 **What:**
@@ -182,7 +188,7 @@ The table names stay the same so the data doesn't move. Then set up Alembic and 
     We pick whichever scores better on the eval set. Ruled out:
     - `pymupdf4llm`: its AGPL license clashes with this project's MIT license;
     - `docling`: needs PyTorch models, which won't fit in 512 MB of RAM.
-  - The Markdown text is stored in `Document.raw_text`, so the column stays the same.
+  - The Markdown text is stored in `documents.markdown`.
   - The new format being researched can later become one more converter, or replace Markdown at this single step.
   - Port the chunker (it's made Markdown-aware in Phase 7).
   - Switch embeddings to fastembed (same model, same 384 dimensions).
@@ -193,20 +199,17 @@ The table names stay the same so the data doesn't move. Then set up Alembic and 
 **Push:** `feat(ingestion): extractor registry, chunker, fastembed pipeline` and `feat(books): upload/list/detail/delete`
 
 ### Phase 5: pgvector, the main speed-up (`features/retrieval`)
-**What:** One Alembic migration that:
-1. runs `CREATE EXTENSION IF NOT EXISTS vector`;
-2. adds a column `books_chunkembedding.vector vector(384)`;
-3. copies every existing JSON embedding into it (backfill);
-4. adds an HNSW index using cosine distance.
-
-Retrieval then becomes a single SQL query:
+**What:**
+- Ingestion writes chunks and their vectors in **batches**, not one INSERT per row. The baseline spent 75–94% of upload time on one-by-one writes.
+- An Alembic migration adds an HNSW index on `chunks.embedding`, using cosine distance.
+- Retrieval becomes a single SQL query that returns only the 5 best chunks, and never the book text:
 ```sql
-SELECT chunk... FROM books_chunkembedding ... WHERE book_id = :id
-ORDER BY vector <=> :question_vector LIMIT 5;
+SELECT id, chunk_index, content FROM chunks WHERE book_id = :id
+ORDER BY embedding <=> :question_vector LIMIT 5;
 ```
-**Why:** today we download every vector into Python and compare them one by one, which took about 29 seconds. Postgres can find the closest five itself and return only those.
+**Why:** today Django downloads every vector *and the whole book's text once per chunk*, about 75 MB per question, and compares the vectors one by one in Python. Postgres can find the closest five itself.
 **Measure:** rerun the Phase 0.5 retrieval eval. This is checkpoint 1 in Phase 8.5.
-**Push:** `feat(rag): pgvector column, backfill and HNSW index`, `perf(rag): SQL vector search`
+**Push:** `perf(ingestion): batch chunk and vector writes`, `feat(rag): HNSW index + SQL vector search`
 
 ### Phase 6: Chat and Gemini (`features/chat`)
 **What:** The chat slice gets answers only through `retrieval.service.search()` and its own `llm.py`. It never queries chunks directly.
@@ -244,12 +247,12 @@ One small commit each, measured where that makes sense:
 
 ### Phase 8.5: After evals and the before/after comparison
 **What:**
-- Rerun **exactly** the Phase 0.5 suite against FastAPI: same machine, same Neon `dev` database, same book, same 30 questions, same run protocol.
+- Rerun **exactly** the Phase 0.5 suite against FastAPI: same machine, same local Postgres, same book, same 30 questions, same run protocol.
 - To attribute each gain to the change that caused it, also run the suite at three checkpoints along the way:
   1. after pgvector (Phase 5);
   2. after Markdown and the new chunking (Phase 7.1);
   3. after streaming (Phase 7.4), where we add time-to-first-word.
-- Write `debugging-and-improvements/002-django-vs-fastapi-results.md` with a before/after table and a short explanation of each change. Add a short "Results" table to the README for your profile.
+- Write `debugging-and-improvements/003-django-vs-fastapi-results.md` with a before/after table and a short explanation of each change. Add a short "Results" table to the README for your profile.
 - After going live (Phase 9), take one quick measurement on the real deployment too, reported separately, because free-tier cold starts make cloud numbers noisy.
 
 **Why:** a claim like "Retrieval went from 29 s to X ms, and Hit Rate went from A to B" is credible only when it's measured the same way twice.
@@ -257,20 +260,20 @@ One small commit each, measured where that makes sense:
 
 ### Phase 9: Deployment and cutover
 **What:**
-1. Create a second free Render service that deploys `migrate/fastapi`. This is staging. Test it with the real frontend.
-2. In Neon, take a backup branch of production. It's free and instant.
-3. Run `alembic upgrade head` on production. This adds the vector column, which the old Django code ignores, so it does no harm.
-4. Open a pull request and merge `migrate/fastapi` into `main`.
-5. Point the production Render service at the new start command (`uvicorn app.main:app ...`).
-6. Smoke-test the live site, then delete the staging service.
+1. Create the **fresh production database** on a free plan (Supabase, or Neon under a new account). Turn on pgvector, then run `alembic upgrade head` to create the schema.
+2. Create a second free Render service that deploys `migrate/fastapi` against that database. This is staging. Test it with the real frontend.
+3. Open a pull request and merge `migrate/fastapi` into `main`.
+4. Point the production Render service at the new start command (`uvicorn app.main:app ...`) and the new `DATABASE_URL`.
+5. Smoke-test the live site, then delete the staging service.
 
-**Why:** the switch is short, we can roll back, and the live site is never left broken.
+**Rollback:** redeploy the previous `main` commit, which is the Django app. Its old Neon database works again once Neon's monthly quota resets.
+**Why:** the switch is short, and the live site is never left broken.
 **Push:** the PR, then the merge.
 
 ### Phase 10: Clean-up
 **What:**
 - Delete the old `backend/` folder and rename `backend-fastapi/` to `backend/`.
-- Drop the old JSON embedding column and the Django-only tables (`django_session`, `django_admin_log`, and similar). Take a backup branch first.
+- Once the new site has been stable for a while, delete the old Neon project. If you want to keep anything from it, export it first.
 - Update `README.md` with the new stack and run instructions, and remove the links to docs that don't exist.
 
 **Push:** `chore: remove Django backend`, `docs: update README for FastAPI`
@@ -328,7 +331,7 @@ These come only after cutover and clean-up. Each one builds on the migrated pipe
 
 **Limits:**
 - At most about 25 images per book, described in the background because of Gemini rate limits.
-- Store descriptions only at first, with no image files, because of Neon's 0.5 GB.
+- Store descriptions only at first, with no image files, because the free database plans give about 0.5 GB.
 
 **Slices:** one new file, `ingestion/vision.py`.
 **Measure:** add figure questions to the eval set. They score 0% today.
@@ -339,7 +342,7 @@ These come only after cutover and clean-up. Each one builds on the migrated pipe
 |---|---|
 | Render free RAM (512 MB) runs out | fastembed instead of PyTorch, and the model is loaded once at startup. |
 | Gemini free-tier rate limit | Keep the same polite error message, and mock Gemini in tests. |
-| Neon database sleeps and the first query is slow | Expected on the free tier. Measure warm requests separately, as `evaluation/README.md` already says. |
+| The cloud database sleeps and the first query is slow | Expected on the free tier. Measure warm requests separately, as `evaluation/README.md` already says. |
+| A test uses up the free cloud quota and pauses production (it happened once) | Benchmarks run on the local database. Estimate the data transfer, compute and API calls before any cloud test. |
 | A sync call inside `async def` freezes the server | Rule 6: blocking work goes in `def` endpoints. |
-| Existing users can't log in | The Django password hash format is checked in Phase 3, with a test using a real stored hash. |
 | Breaking the frontend | Same URLs and same response shapes, and a full click-through in Phase 6 before deploying. |

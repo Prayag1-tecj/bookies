@@ -50,8 +50,8 @@ These tools take the "before" numbers for the FastAPI migration (`docs/fastapi-m
 | `manage.py benchmark_ingestion` | Upload pipeline time per stage: extract, chunk, embed, database writes. Also model load time and peak memory. | Django (a FastAPI port will follow) |
 | `benchmark_http.py` | What the user experiences over HTTP: server start-up, upload time per format, question → answer latency, success rate, answers slower than the frontend's 30 s timeout, and server peak memory. | **any backend with the same API** |
 
-Dev-only setup:
-- `backend/.env.dev` holds `DATABASE_URL` for the Neon `dev` branch, plus `BENCH_USERNAME` and `BENCH_PASSWORD` for a test account. This file is git-ignored.
+Dev-only setup. Run benchmarks only on a local database: one baseline run on a cloud free tier (Neon) used up its 5 GB/month data transfer and paused production.
+- `backend/.env.dev` holds `DATABASE_URL` for the **local** dev database (and `DB_SSL_REQUIRE=False`), plus `BENCH_USERNAME` and `BENCH_PASSWORD` for a test account. This file is git-ignored.
 - Results go to `evaluation/results/` and fixtures to `evaluation/fixtures/`. Both are git-ignored.
 
 ```powershell
