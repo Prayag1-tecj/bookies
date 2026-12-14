@@ -1,0 +1,345 @@
+# Bookies: Django → FastAPI + pgvector migration plan
+
+**Started:** 14 December 2026
+**Branch:** `migrate/fastapi` (merged into `main` only at the end)
+**Budget:** $0. Every tool and service below is free.
+
+---
+
+## The ground rules
+
+1. **The live site keeps working the whole time.** Render deploys from `main`, so all the work happens on the `migrate/fastapi` branch. `main` is only touched at cutover (Phase 9).
+2. **The frontend is not rewritten.** The new backend keeps the same URLs and the same JSON shapes, so the React app works without changes. The only exception is optional and called out in Phase 7.
+3. **The existing data stays where it is.** FastAPI reads the same Neon tables that Django created. Nothing gets copied or exported. pgvector is added as a new column next to the old JSON one.
+4. **We push to GitHub after every real step.** Each step is a small commit, pushed straight away, with a clear message.
+5. **We measure before and after.** The `evaluate_rag` harness and the 29-second baseline from `debugging-and-improvements/001` let us prove the speed-up.
+
+6. **Never block the event loop.** Endpoints that touch the database, run embeddings or call Gemini synchronously are written as plain `def`, not `async def`. FastAPI runs `def` endpoints in a thread pool, so one slow call can't freeze the whole server. We only use `async def` where everything inside is truly async (the streaming endpoint in Phase 7).
+
+## Decisions made
+
+- **One backend, one switch-over, not Django and FastAPI running side by side in production.** The backend is only about 1,000 lines with one developer. Running both would mean two Render services (twice the cold starts on the free plan), a frontend that calls two different base URLs, two ORMs writing the same tables, and shared login handling. Building on a branch with the same database, the same API, a staging service and a one-click rollback gives the same safety with much less work.
+- **FastAPI, not Django Ninja.** Django Ninja (Django plus Pydantic) would be a smaller change. The goal here is a FastAPI backend with pgvector, though, and the whole backend is small enough to move.
+- **Vertical slices (`features/<name>/`), not one folder per technical layer.** The goal is a codebase that scales: features are added or changed on their own, the slices have clear boundaries, and ingestion can later be split into its own worker. Because each slice keeps its own models, everything a feature needs is in one place.
+- **Every upload is converted to Markdown.** The pipeline is "any file → Markdown → chunks → embeddings", so there's one chunker and the document's structure (headings, pages) is kept. A newer format is being researched; it can be swapped in at that one step if it beats Markdown on our evals.
+- **Measure before and after.** Phase 0.5 takes a baseline of the Django app. Phase 8.5 reruns the identical suite on FastAPI and publishes the comparison.
+- **Sync SQLAlchemy first.** It's simpler to learn and safe because of rule 6. If we ever need more concurrency, moving to async SQLAlchemy with asyncpg is a contained change.
+
+## The free stack
+
+| Need | Free choice | Free-tier limit to keep in mind |
+|---|---|---|
+| Database + vectors | **Neon Postgres** (already used) with the `vector` extension | 0.5 GB storage, and the database sleeps when idle. One chunk's vector is about 1.5 KB, which is tiny. |
+| Safe dev database | A **Neon branch**: a free copy-on-write copy of production | Lets us experiment without touching live data. |
+| Backend hosting | **Render free web service** (already used) | 512 MB RAM, sleeps after 15 minutes of no traffic, 750 hours a month. |
+| Frontend hosting | **Vercel** (already used) | No change needed. |
+| LLM | **Gemini 2.5 Flash, free tier** (already used) | Requests per minute and per day are rate-limited. |
+| Embeddings | **fastembed** running the same `all-MiniLM-L6-v2` model | Runs on ONNX instead of PyTorch, so it needs far less RAM. Still 384 dimensions. |
+| CI | **GitHub Actions** | Free for public repos, and 2,000 minutes a month for private ones. |
+
+**Why fastembed:** PyTorch alone uses hundreds of MB, and Render's free plan gives only 512 MB in total. fastembed runs the same MiniLM model without PyTorch, so the server is much less likely to crash from running out of memory. It also starts faster.
+
+## The new backend layout: vertical slices
+
+It goes in a new folder, `backend-fastapi/`, next to the old `backend/` so we can compare the two while we work. At cutover it gets renamed to `backend/`.
+
+**What vertical slicing means here:** the code is grouped by **feature**, not by technical layer. Each feature (a "slice") holds its own endpoints, schemas, database models and logic. To change how chat works, you open `features/chat/` and nothing else.
+
+```
+backend-fastapi/
+├── app/
+│   ├── main.py                  # creates the app, mounts each slice's router
+│   ├── core/                    # shared, feature-free code only
+│   │   ├── config.py            # settings from .env
+│   │   ├── db.py                # engine, session, Base
+│   │   ├── security.py          # password hashing + JWT
+│   │   └── deps.py              # get_db, get_current_user
+│   └── features/
+│       ├── auth/                # register, login, refresh, profile
+│       │   ├── router.py  schemas.py  models.py  service.py
+│       ├── books/               # upload, list, detail, delete
+│       │   ├── router.py  schemas.py  models.py  service.py
+│       ├── ingestion/           # file → text → chunks → embeddings
+│       │   ├── pipeline.py      # runs the steps in order
+│       │   ├── chunker.py
+│       │   ├── embedder.py      # fastembed
+│       │   ├── models.py        # Document, Chunk, ChunkEmbedding (pgvector)
+│       │   └── extractors/      # one file per format, plus registry.py
+│       │       ├── registry.py  pdf.py  epub.py  docx.py  txt.py
+│       ├── retrieval/           # question → top-k chunks (pgvector)
+│       │   └── service.py
+│       └── chat/                # sessions, history, ask, ask/stream
+│           ├── router.py  schemas.py  models.py  service.py  llm.py
+├── alembic/
+├── tests/                       # mirrors features/: tests/auth, tests/books, ...
+└── requirements.txt
+```
+
+**Slice rules:**
+1. **A slice exposes a small public interface and keeps the rest private.** Other slices call `retrieval.service.search(book_id, question, k)` or `ingestion.pipeline.ingest(book)`. They never reach into another slice's internals or query its tables directly.
+2. **`core/` holds only shared, feature-free code:** config, the database session, security and dependencies. No business logic lives there.
+3. **Dependencies go one way:** `chat → retrieval → ingestion's tables`, and `books → ingestion`. Nothing points back up that chain, so there are no import cycles.
+4. **Each slice has its own tests.**
+
+**Adding a new file format takes one file.** Every extractor registers itself for a file extension (`@register("pdf")`). Supporting a new format means adding `extractors/<format>.py` and putting its extension on the allowed list. A new format you're researching will plug in here.
+
+**Why this helps the project scale:**
+- **The codebase scales.** Features can be added, changed or deleted on their own, and several people could work on different slices without conflicts.
+- **The system can scale later.** Slices already have clear boundaries, so the heavy one, `ingestion`, could move into a separate background worker (a queue plus a worker process) without touching auth, books or chat. That's how you'd handle many uploads at once.
+- **Honest note:** slicing organises the code. Speed under load comes from the other parts of this plan: a stateless API that can run as several copies, the pgvector index, and moving ingestion off the request.
+
+How Django pieces map to FastAPI:
+
+| Django | FastAPI |
+|---|---|
+| Django app (`apps/books`) | a feature slice (`features/books`) |
+| `models.py` | SQLAlchemy models in each slice's `models.py` |
+| serializers | Pydantic schemas in each slice's `schemas.py` |
+| `APIView` classes | functions in each slice's `router.py` |
+| `urls.py` | the slice's `APIRouter`, with its own prefix |
+| `IsAuthenticated` | a `get_current_user` dependency |
+| `manage.py migrate` | `alembic upgrade head` |
+| simplejwt | PyJWT plus our own small token code |
+| management commands | plain Python scripts in `scripts/` |
+
+---
+
+## The phases
+
+### Phase 0: Preparation and safety
+**What:** Set up a safe place to work. Nothing in the app changes yet.
+- Create the `migrate/fastapi` branch and commit this plan.
+- In the Neon dashboard, create a branch called `dev` from production. You'll do this part yourself; I'll tell you where to click.
+- Turn on pgvector in `dev` with `CREATE EXTENSION vector;`.
+- Convert `backend/requirements.txt` from UTF-16 to normal UTF-8.
+
+**Why:** if something goes wrong in `dev`, production users notice nothing.
+**Push:** `docs: add FastAPI migration plan`, then `chore: convert requirements.txt to UTF-8`.
+
+### Phase 0.5: Baseline evals of the current Django app
+**What:** Measure today's product before changing anything, so every later improvement is a number and not a feeling. Everything runs locally against the Neon `dev` branch, on the same machine, with the same book and the same questions. That is exactly how it will be rerun after the migration.
+
+| Area | What we measure | Tool |
+|---|---|---|
+| **Upload** | Total upload time per file. Time for each stage: extract text, chunk, embed, write to the database. Number of chunks produced. Done for PDF, EPUB, DOCX and TXT. | New `evaluation/benchmark_ingestion` script |
+| **Answering** | Time from sending a question to receiving the answer, as the user experiences it over HTTP (median and p95). Split into question embedding, database fetch, scoring, and Gemini time. | New `evaluation/benchmark_http.py`, plus the existing `evaluate_rag` |
+| **Retrieval quality** | Hit Rate@5 and MRR@5, on the existing private set of 30 questions (25 with labels). | Existing `evaluate_rag` |
+| **Resources** | Peak server memory (Render's free plan allows 512 MB), and cold start: time from starting the server to its first answer, including loading the model. | Measured during the runs above |
+
+- **`benchmark_http.py` is the key tool.** It only talks to the API, so the *same script* runs against Django now and FastAPI later. That works because the API stays identical, so the comparison is fair. It uses a dedicated test account on the `dev` database only.
+- **Run protocol** (from `evaluation/README.md`): one warm-up run, then 3 measured runs. Report the median and p95. Record cold (first) requests separately. Save the git commit and the environment with each result.
+- **Gemini free tier:** each full run is about 30 Gemini calls, which fits within the daily free quota.
+- **Result files** go in `evaluation/results/` (git-ignored). Only the summary numbers get published.
+
+**Why:** it makes the before/after comparison trustworthy, and it gives you real numbers for your profile.
+**Push:** `test(eval): ingestion and HTTP benchmarks`, `docs: baseline eval results (Django)`
+
+### Phase 1: FastAPI skeleton
+**What:** A minimal FastAPI app with the `core/` folder (config, database setup, dependencies) and an empty `features/` folder. It answers `GET /api/health/` exactly as Django does today and allows CORS for the Vercel and localhost origins.
+**Why:** it proves the foundation runs, and fixes the slice structure before any feature code exists.
+**You'll learn:** how a FastAPI app starts, what uvicorn is, and the automatic docs page at `/docs`.
+**Push:** `feat(api): FastAPI skeleton with health check`
+
+### Phase 2: Database layer
+**What:** Describe the existing Django tables in SQLAlchemy, each in the `models.py` of the slice that owns it:
+
+| Slice | Tables |
+|---|---|
+| `auth` | `auth_user`, `users_userprofile` |
+| `books` | `books_book` |
+| `ingestion` | `books_document`, `books_chunk`, `books_chunkembedding` |
+| `chat` | `chat_chatsession`, `chat_chatmessage` |
+
+The table names stay the same so the data doesn't move. Then set up Alembic and mark the current schema as the starting point ("stamp"), without changing anything.
+**Why:** FastAPI can then read and write the same data Django uses, and no migration of the data is needed.
+**You'll learn:** ORM models, database sessions, and what Alembic migrations are.
+**Push:** `feat(db): SQLAlchemy models for existing tables + Alembic baseline`
+
+### Phase 3: Authentication (`features/auth`)
+**What:** Rebuild register, login, refresh and profile:
+- Login returns `{access, refresh}` exactly as simplejwt did.
+- A `get_current_user` dependency protects private routes.
+- New users automatically get a `UserProfile` (this replaces the Django signal).
+- The login code checks Django's `pbkdf2_sha256` password hashes using Python's built-in `hashlib`, so every existing user can still log in with their current password.
+
+- Tokens are signed and checked exactly as simplejwt does it: HS256, the same `SECRET_KEY`, and the claims `user_id`, `token_type` and `jti`. So tokens issued by Django keep working after cutover and nobody gets logged out.
+
+**Why:** every other endpoint needs to know who is calling it, and one shared token format means there is only ever one login system.
+**Push:** `feat(auth): register/login/refresh/profile with Django-compatible passwords`
+
+### Phase 4: Ingestion and books (`features/ingestion`, `features/books`)
+**What:**
+- **Ingestion slice:**
+  - **Convert every upload to Markdown.** Each format gets a converter in the registry that turns the file into Markdown, keeping its structure:
+    - headings and chapters become `#` and `##`;
+    - page numbers are kept as `<!-- page 12 -->` markers;
+    - lists and tables stay as Markdown.
+
+    The rest of the pipeline only ever sees Markdown. Candidate tools, all free:
+    - **markitdown** (Microsoft, MIT license; handles PDF, DOCX, EPUB and more);
+    - or small converters of our own using pypdf, python-docx, and ebooklib with markdownify.
+
+    We pick whichever scores better on the eval set. Ruled out:
+    - `pymupdf4llm`: its AGPL license clashes with this project's MIT license;
+    - `docling`: needs PyTorch models, which won't fit in 512 MB of RAM.
+  - The Markdown text is stored in `Document.raw_text`, so the column stays the same.
+  - The new format being researched can later become one more converter, or replace Markdown at this single step.
+  - Port the chunker (it's made Markdown-aware in Phase 7).
+  - Switch embeddings to fastembed (same model, same 384 dimensions).
+  - `pipeline.ingest(book)` is the slice's one public entry point.
+- **Books slice:** rebuild upload, list, detail and delete with the same limits (3 books, 5 MB). The allowed file types come from the extractor registry instead of a hard-coded list. Upload calls `ingestion.pipeline.ingest(book)`.
+
+**Why:** this is the "feed a book into the system" half of RAG. Keeping ingestion as its own slice is what later lets it become a separate worker and lets a new file format drop in.
+**Push:** `feat(ingestion): extractor registry, chunker, fastembed pipeline` and `feat(books): upload/list/detail/delete`
+
+### Phase 5: pgvector, the main speed-up (`features/retrieval`)
+**What:** One Alembic migration that:
+1. runs `CREATE EXTENSION IF NOT EXISTS vector`;
+2. adds a column `books_chunkembedding.vector vector(384)`;
+3. copies every existing JSON embedding into it (backfill);
+4. adds an HNSW index using cosine distance.
+
+Retrieval then becomes a single SQL query:
+```sql
+SELECT chunk... FROM books_chunkembedding ... WHERE book_id = :id
+ORDER BY vector <=> :question_vector LIMIT 5;
+```
+**Why:** today we download every vector into Python and compare them one by one, which took about 29 seconds. Postgres can find the closest five itself and return only those.
+**Measure:** rerun the Phase 0.5 retrieval eval. This is checkpoint 1 in Phase 8.5.
+**Push:** `feat(rag): pgvector column, backfill and HNSW index`, `perf(rag): SQL vector search`
+
+### Phase 6: Chat and Gemini (`features/chat`)
+**What:** The chat slice gets answers only through `retrieval.service.search()` and its own `llm.py`. It never queries chunks directly.
+- Rebuild sessions (create, list, delete), history, and `ask`, with the same 50-questions-a-day limit.
+- Move from the deprecated `google-generativeai` library to the new `google-genai` (free, and the same Gemini 2.5 Flash model).
+- Handle an empty or safety-blocked Gemini reply explicitly with a clear message, instead of letting it fall into the generic 503 error.
+
+**Checkpoint:** run the React frontend locally against the FastAPI backend and click through everything: register, upload, chat and delete.
+**Push:** `feat(chat): sessions, history and ask endpoints`, `refactor(llm): migrate to google-genai SDK`
+
+### Phase 7: Fixes found during the review
+One small commit each, measured where that makes sense:
+1. **Better, Markdown-aware chunks:**
+   - Split at headings first, so a chunk never straddles two chapters.
+   - Then cut into pieces of about 200 words with a 40-word overlap. Today's 500-word chunks are cut off at the model's 256-token limit, so most of each chunk is never embedded.
+   - Each chunk keeps its heading path and page number in new nullable columns, added with an Alembic migration. These make answers like "Chapter 3, p. 41" possible later.
+   - Re-embed the existing books, then rerun the Hit Rate and MRR evals.
+2. **Daily limit reset:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used.
+3. **Stop storing uploaded files:** extract the text from a temporary file, then discard the file. Render's free disk is wiped on every restart anyway, and the text is already safe in Postgres.
+4. *(Recommended, small frontend change)* **Streaming answers:** a new `POST /api/chat/ask/stream/` endpoint using Server-Sent Events. Gemini's words appear as they are generated instead of after the full wait. The old `/ask/` endpoint stays, and the full answer is still saved to the database when the stream ends. This is free and already on the README roadmap.
+5. *(Planned, small frontend change)* **Background processing with a progress screen:**
+   - The upload returns immediately with status `PROCESSING`.
+   - Ingestion runs in a FastAPI background task, which is free and needs no extra service.
+   - It records its current stage on the book: `CONVERTING`, then `CHUNKING`, then `EMBEDDING`, then `READY`.
+   - The frontend polls `GET /api/books/<id>/` every few seconds and shows "Processing your document: converting to Markdown…" and so on.
+   - Because ingestion is a separate slice, this background task can later become a real queue and worker without other changes.
+6. *(Moved to Phase 11)* **Conversation memory:** Mentor mode needs it, so it's built there.
+
+**Push:** one commit per fix.
+
+### Phase 8: Tests and CI
+**What:** pytest tests per slice (`tests/auth`, `tests/books`, `tests/ingestion`, `tests/retrieval`, `tests/chat`), with Gemini mocked so tests cost nothing, plus a GitHub Actions workflow that runs them on every push.
+**Why:** it catches breakage before it reaches the live site.
+**Push:** `test: API tests`, `ci: GitHub Actions workflow`
+
+### Phase 8.5: After evals and the before/after comparison
+**What:**
+- Rerun **exactly** the Phase 0.5 suite against FastAPI: same machine, same Neon `dev` database, same book, same 30 questions, same run protocol.
+- To attribute each gain to the change that caused it, also run the suite at three checkpoints along the way:
+  1. after pgvector (Phase 5);
+  2. after Markdown and the new chunking (Phase 7.1);
+  3. after streaming (Phase 7.4), where we add time-to-first-word.
+- Write `debugging-and-improvements/002-django-vs-fastapi-results.md` with a before/after table and a short explanation of each change. Add a short "Results" table to the README for your profile.
+- After going live (Phase 9), take one quick measurement on the real deployment too, reported separately, because free-tier cold starts make cloud numbers noisy.
+
+**Why:** a claim like "Retrieval went from 29 s to X ms, and Hit Rate went from A to B" is credible only when it's measured the same way twice.
+**Push:** `docs: before/after eval results`
+
+### Phase 9: Deployment and cutover
+**What:**
+1. Create a second free Render service that deploys `migrate/fastapi`. This is staging. Test it with the real frontend.
+2. In Neon, take a backup branch of production. It's free and instant.
+3. Run `alembic upgrade head` on production. This adds the vector column, which the old Django code ignores, so it does no harm.
+4. Open a pull request and merge `migrate/fastapi` into `main`.
+5. Point the production Render service at the new start command (`uvicorn app.main:app ...`).
+6. Smoke-test the live site, then delete the staging service.
+
+**Why:** the switch is short, we can roll back, and the live site is never left broken.
+**Push:** the PR, then the merge.
+
+### Phase 10: Clean-up
+**What:**
+- Delete the old `backend/` folder and rename `backend-fastapi/` to `backend/`.
+- Drop the old JSON embedding column and the Django-only tables (`django_session`, `django_admin_log`, and similar). Take a backup branch first.
+- Update `README.md` with the new stack and run instructions, and remove the links to docs that don't exist.
+
+**Push:** `chore: remove Django backend`, `docs: update README for FastAPI`
+
+---
+
+## After the migration: new features
+
+These come only after cutover and clean-up. Each one builds on the migrated pipeline and gets measured with the same eval suite.
+
+### Phase 11: Mentor and Character modes (the original Bookies vision)
+**What:** a chat session gets a **mode**:
+- **Study:** today's factual Q&A about the book. This stays the default, so the existing API keeps working.
+- **Mentor:** you describe a problem in your life, and the book's ideas get applied to *your* situation, with the passages they come from.
+- **Character** (fiction only): talk to a character from the book, who answers in their own voice and with their own wisdom, based on what they say and do in the story.
+
+**How:**
+1. **A book profile, built once at upload** (a new step in the ingestion slice):
+   - Gemini reads the book, chapter by chapter so it stays within the free-tier token limits.
+   - It records: fiction or non-fiction; a summary; the key themes and lessons; and, for fiction, the main characters with their personality, way of speaking, key moments and real quotes.
+   - This is stored in a new `book_profiles` table.
+   - **Why:** life lessons come from the whole book, and five passages aren't enough to capture them.
+2. **Query rewriting before retrieval:**
+   - Someone writing "I keep giving up on the gym" won't match the book's wording.
+   - So one extra Gemini call turns the problem into search queries by theme ("motivation", "identity-based habits", "consistency").
+   - Then pgvector retrieves passages for each query.
+3. **One prompt template per mode**, in `chat/llm.py`. Each template combines the book profile, the retrieved passages, recent conversation, and rules for the persona. Answers stay grounded: they quote or cite the book and don't invent events.
+4. **Conversation memory** (moved up from the optional item in Phase 7): the last few messages, plus a running summary, because mentoring is a conversation, not single questions.
+5. **API:**
+   - `POST /api/chat/sessions/create/` takes optional `mode` and `character` fields, with `study` as the default.
+   - New: `GET /api/books/<id>/profile/` returns the themes and characters.
+   - The frontend gets a mode picker and, for fiction, a character picker.
+6. **Safety and privacy:** these are required, because people will share personal problems.
+   - The prompt says it's a reading companion, not a therapist.
+   - If someone mentions self-harm or a crisis, it steps out of the persona, responds with care, and points to helplines (in India: Tele-MANAS, 14416).
+   - The UI tells users that messages go to Gemini's free tier, and that they can delete a session at any time (that already exists).
+7. **Evaluation:** there's no single right answer here, so we use an LLM judge (Gemini, free) with a fixed rubric, plus your own review of a sample:
+   - Grounded in the book?
+   - Applies the book to the user's problem?
+   - Stays in character?
+   - Safe?
+
+**Slices:** no new slice is needed. The book profile goes in `ingestion`, and modes, prompts and memory go in `chat`.
+
+### Phase 12: Multimodal RAG (figures, charts, tables, scanned pages)
+**What:**
+1. During ingestion, pull the images out of PDF, EPUB and DOCX files and skip tiny ones such as icons.
+2. Gemini (free tier, and it understands images) describes each remaining image, and the description goes into the Markdown where the image was. Scanned pages get read into Markdown the same way, which doubles as OCR.
+3. The normal pipeline then chunks, embeds and retrieves those descriptions like any other text.
+4. When answering, if a retrieved chunk came from a figure, the image itself goes to Gemini along with the text.
+
+**Rejected for $0 and 512 MB:**
+- CLIP image embeddings: a second model won't fit in memory, and it handles diagrams poorly.
+- ColPali page-image retrieval: it needs a GPU.
+
+**Limits:**
+- At most about 25 images per book, described in the background because of Gemini rate limits.
+- Store descriptions only at first, with no image files, because of Neon's 0.5 GB.
+
+**Slices:** one new file, `ingestion/vision.py`.
+**Measure:** add figure questions to the eval set. They score 0% today.
+
+## Risks and how we handle them
+
+| Risk | What we do |
+|---|---|
+| Render free RAM (512 MB) runs out | fastembed instead of PyTorch, and the model is loaded once at startup. |
+| Gemini free-tier rate limit | Keep the same polite error message, and mock Gemini in tests. |
+| Neon database sleeps and the first query is slow | Expected on the free tier. Measure warm requests separately, as `evaluation/README.md` already says. |
+| A sync call inside `async def` freezes the server | Rule 6: blocking work goes in `def` endpoints. |
+| Existing users can't log in | The Django password hash format is checked in Phase 3, with a test using a real stored hash. |
+| Breaking the frontend | Same URLs and same response shapes, and a full click-through in Phase 6 before deploying. |
