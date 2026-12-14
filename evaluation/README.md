@@ -39,6 +39,33 @@ This sends one Gemini request per question and may consume API quota or incur co
 - Record date, git commit, dataset version/hash, hardware, Python/dependency versions, database location, and whether generation was enabled.
 - Don't compare local timings against cloud timings as if they were equivalent.
 
+## 5. Migration baseline tools (Django → FastAPI)
+
+These tools take the "before" numbers for the FastAPI migration (`docs/fastapi-migration-plan.md`, Phase 0.5). After the migration, the identical runs give the "after" numbers.
+
+| Tool | What it measures | Works on |
+|---|---|---|
+| `with_env.py` | Runs any command with the dev database's env file. It refuses to run if that file points at the production host. | any |
+| `make_fixtures.py` | Makes TXT, DOCX and EPUB copies of one PDF, so every upload format is tested with the same text. | any |
+| `manage.py benchmark_ingestion` | Upload pipeline time per stage: extract, chunk, embed, database writes. Also model load time and peak memory. | Django (a FastAPI port will follow) |
+| `benchmark_http.py` | What the user experiences over HTTP: server start-up, upload time per format, question → answer latency, success rate, answers slower than the frontend's 30 s timeout, and server peak memory. | **any backend with the same API** |
+
+Dev-only setup:
+- `backend/.env.dev` holds `DATABASE_URL` for the Neon `dev` branch, plus `BENCH_USERNAME` and `BENCH_PASSWORD` for a test account. This file is git-ignored.
+- Results go to `evaluation/results/` and fixtures to `evaluation/fixtures/`. Both are git-ignored.
+
+```powershell
+# from the repo root
+backend/venv/Scripts/python.exe evaluation/make_fixtures.py backend/media/books/<book>.pdf
+backend/venv/Scripts/python.exe evaluation/with_env.py --env backend/.env.dev --guard-against backend/.env -- `
+  backend/venv/Scripts/python.exe evaluation/benchmark_http.py --label django `
+  --server-cmd "venv/Scripts/python.exe manage.py runserver 8010 --noreload" --server-cwd backend `
+  --files evaluation/fixtures/<book>.pdf evaluation/fixtures/<book>.txt --qa-file evaluation/fixtures/<book>.pdf `
+  --questions 10 --runs 3 --warmup 1 --delay 6
+```
+
+Keep `--questions × (warmup + runs)` at or below 50: that's the daily question limit for each user. `--delay` keeps the run inside the Gemini free-tier rate limit, and it's left out of all timings.
+
 ## Metrics
 
 - `embedding_ms`: time to encode the question.
