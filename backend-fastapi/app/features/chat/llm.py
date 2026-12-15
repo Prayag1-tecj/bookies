@@ -4,6 +4,7 @@ import time
 from collections.abc import Iterator
 from functools import cache
 from itertools import count
+from typing import Final, NamedTuple
 
 from google import genai
 from google.genai import errors, types
@@ -13,8 +14,27 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 MODEL = "gemini-2.5-flash"
-TIMEOUT_S = 25  # for all attempts together; the frontend gives up after 30 s
-RETRY_UNTIL_S = 12  # leaves the last attempt 13 s; Gemini refuses a timeout under 10 s
+
+
+class Patience(NamedTuple):
+    """Seconds for all attempts together. Gemini refuses a timeout under 10 s, so the two
+    numbers must be further apart than that."""
+
+    give_up_after: int
+    retry_until: int
+
+
+PATIENCE = Patience(give_up_after=27, retry_until=16)  # the frontend waits 30 s
+STREAM_PATIENCE = Patience(give_up_after=55, retry_until=40)  # ... and 60 s for a stream
+LONGEST_ATTEMPT_S = 25
+LONGEST_PAUSE_S = 4
+
+
+class StartOver:
+    """In a stream: forget the text so far, Gemini broke off and a new answer follows."""
+
+
+START_OVER: Final = StartOver()
 
 GENERATION = types.GenerateContentConfig(
     temperature=0.3, max_output_tokens=1024, top_p=0.9, top_k=40
@@ -97,10 +117,12 @@ def generate_answer(question: str, context: str) -> str:
     start = time.monotonic()
     for attempt in count():
         try:
-            response = get_client().models.generate_content(**request(question, context, start))
+            response = get_client().models.generate_content(
+                **request(question, context, start, PATIENCE)
+            )
             break
         except Exception as error:  # no key, no network, timeout, quota used up, Gemini down
-            if not wait_to_retry(error, start, attempt):
+            if not wait_to_retry(error, start, attempt, PATIENCE):
                 logger.exception("Gemini request failed")
                 raise AnswerFailed from error
     reason = finish_reason(response)
@@ -109,47 +131,50 @@ def generate_answer(question: str, context: str) -> str:
     return text
 
 
-def stream_answer(question: str, context: str) -> Iterator[str]:
+def stream_answer(question: str, context: str) -> Iterator[str | StartOver]:
     """The answer in pieces, as Gemini writes them. Can still fail after some pieces."""
-    text = ""
-    reason = None
+    sent = False  # whether the reader has words from an earlier attempt
     start = time.monotonic()
     for attempt in count():
+        text = ""
+        reason = None
         try:
-            arguments = request(question, context, start)
+            arguments = request(question, context, start, STREAM_PATIENCE)
             for response in get_client().models.generate_content_stream(**arguments):
                 reason = finish_reason(response) or reason
                 if response.text:
+                    if sent and not text:  # only now, so the old words stay during the pause
+                        yield START_OVER
                     text += response.text
                     yield response.text
             break
         except AnswerRefused:
             raise
         except Exception as error:
-            # The reader already has the first words, and a new answer would start differently.
-            if text or not wait_to_retry(error, start, attempt):
+            if not wait_to_retry(error, start, attempt, STREAM_PATIENCE):
                 logger.exception("Gemini request failed")
                 raise AnswerFailed from error
+            sent = sent or bool(text)
     check_complete(text, reason)
     if reason is None:  # Gemini always ends with a reason, so the connection broke
         logger.warning("Gemini's answer stopped halfway")
         raise AnswerFailed
 
 
-def wait_to_retry(error: Exception, start: float, attempt: int) -> bool:
+def wait_to_retry(error: Exception, start: float, attempt: int, patience: Patience) -> bool:
     """Whether to ask again, after a pause. Only if Gemini is overloaded, which is often brief."""
-    pause = 2**attempt
+    pause = min(2**attempt, LONGEST_PAUSE_S)
     overloaded = isinstance(error, errors.APIError) and error.code == 503
-    if not overloaded or time.monotonic() - start + pause > RETRY_UNTIL_S:
+    if not overloaded or time.monotonic() - start + pause > patience.retry_until:
         return False
     logger.warning("Gemini is overloaded, asking again in %s s", pause)
     time.sleep(pause)
     return True
 
 
-def request(question: str, context: str, start: float) -> dict:
-    time_left = TIMEOUT_S - (time.monotonic() - start)
-    options = types.HttpOptions(timeout=int(time_left * 1000))
+def request(question: str, context: str, start: float, patience: Patience) -> dict:
+    time_left = patience.give_up_after - (time.monotonic() - start)
+    options = types.HttpOptions(timeout=int(min(time_left, LONGEST_ATTEMPT_S) * 1000))
     return {
         "model": MODEL,
         "contents": PROMPT.format(context=context, question=question),

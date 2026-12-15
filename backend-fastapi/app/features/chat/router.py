@@ -124,6 +124,8 @@ def ask(body: AskRequest, user: CurrentUser, db: DbSession) -> AskResponse:
 def ask_stream(body: AskRequest, user: CurrentUser, db: DbSession) -> StreamingResponse:
     """The answer as Server-Sent Events: {"text": "..."} for each piece, then {"done": true}.
 
+    If Gemini breaks off, {"restart": true} says that the text so far is replaced by what follows.
+
     Problems before Gemini starts are normal error responses. Later ones are an
     {"error": "..."} event, because the 200 is already sent; the text so far is then not saved.
     """
@@ -138,11 +140,11 @@ def ask_stream(body: AskRequest, user: CurrentUser, db: DbSession) -> StreamingR
     )
 
 
-def answer_events(pieces: Iterator[str]) -> Iterator[str]:
+def answer_events(pieces: Iterator[str | llm.StartOver]) -> Iterator[str]:
     try:
         with expected_problems():
             for piece in pieces:
-                yield event({"text": piece})
+                yield event({"restart": True} if piece is llm.START_OVER else {"text": piece})
         yield event({"done": True})
     except ApiError as error:
         yield event(error.body)

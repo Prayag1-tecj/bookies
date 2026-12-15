@@ -93,8 +93,10 @@ def ask(db: Session, user_id: int, session_id: int, question: str) -> str:
     return answer
 
 
-def ask_stream(db: Session, user_id: int, session_id: int, question: str) -> Iterator[str]:
-    """Like ask, but gives the answer in pieces.
+def ask_stream(
+    db: Session, user_id: int, session_id: int, question: str
+) -> Iterator[str | llm.StartOver]:
+    """Like ask, but gives the answer in pieces. After START_OVER, only the later ones count.
 
     The answer is written in its own thread, so it is finished, saved and counted even if the
     reader closes the page halfway.
@@ -108,7 +110,7 @@ def ask_stream(db: Session, user_id: int, session_id: int, question: str) -> Ite
             with SessionLocal() as own_db, given_back_on_failure(own_db, user_id, day):
                 answer = ""
                 for piece in llm.stream_answer(question, context):
-                    answer += piece
+                    answer = "" if piece is llm.START_OVER else answer + piece
                     pieces.put(piece)
                 save_exchange(own_db, session_id, question, answer)
         finally:
@@ -116,7 +118,7 @@ def ask_stream(db: Session, user_id: int, session_id: int, question: str) -> Ite
 
     writing = writers.submit(write)  # starts now, not when the first piece is read
 
-    def read() -> Iterator[str]:
+    def read() -> Iterator[str | llm.StartOver]:
         yield from iter(pieces.get, None)
         writing.result()  # raises what went wrong, if anything did
 

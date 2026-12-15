@@ -36,6 +36,7 @@ class FakeGemini:
         self.models = self
         self.prompts = []
         self.reply = reply("Because.")
+        self.attempts = None  # for a stream that is asked again: the pieces of each attempt
 
     def generate_content(self, model, contents, config):
         self.prompts.append(contents)
@@ -46,7 +47,7 @@ class FakeGemini:
     def generate_content_stream(self, model, contents, config):
         """reply is a list of pieces here; a callable piece runs when its turn comes."""
         self.prompts.append(contents)
-        for piece in self.reply:
+        for piece in self.attempts.pop(0) if self.attempts else self.reply:
             yield piece() if callable(piece) else piece
 
 
@@ -351,7 +352,7 @@ def test_an_overloaded_gemini_is_asked_again(api, db, user, session_id, gemini, 
 def test_retries_stop_before_the_reader_gives_up(api, db, user, session_id, gemini, clock):
     gemini.reply = overloaded_times(100)
     assert ask(api, session_id) == (503, TRY_AGAIN)
-    assert clock == [1, 2, 4]
+    assert clock == [1, 2, 4, 4, 4]
     assert questions_today(db, user) == 0
 
 
@@ -361,11 +362,15 @@ def test_other_failures_are_not_retried(api, session_id, gemini, clock):
     assert len(gemini.prompts) == 1
 
 
-def test_all_attempts_share_one_timeout(monkeypatch):
-    monkeypatch.setattr(llm.time, "monotonic", lambda: 107)
-    options = llm.request("Why?", "", start=100)["config"].http_options
-    assert options.timeout == 18_000
-    assert llm.TIMEOUT_S - llm.RETRY_UNTIL_S >= 10
+@pytest.mark.parametrize("patience", [llm.PATIENCE, llm.STREAM_PATIENCE])
+def test_all_attempts_share_one_timeout(monkeypatch, patience):
+    def timeout_after(seconds):
+        monkeypatch.setattr(llm.time, "monotonic", lambda: 100 + seconds)
+        return llm.request("Why?", "", 100, patience)["config"].http_options.timeout
+
+    assert timeout_after(0) == 25_000
+    assert timeout_after(patience.give_up_after - 12) == 12_000
+    assert timeout_after(patience.retry_until) > 10_000  # Gemini's minimum
 
 
 def test_a_cut_off_answer_is_kept_and_logged(api, session_id, gemini, caplog):
@@ -498,10 +503,29 @@ def test_an_overloaded_stream_is_asked_again(db, user, gemini, stream, clock):
     assert questions_today(db, user) == 1
 
 
-def test_a_stream_that_already_sent_words_is_not_restarted(gemini, stream, clock):
-    gemini.reply = [reply("Half", None), overloaded_times(1)]
-    assert stream() == (200, [{"text": "Half"}, TRY_AGAIN])
-    assert clock == []
+def test_a_broken_off_stream_starts_over(api, db, user, session_id, gemini, stream, clock):
+    busy = overloaded_times(100)
+    gemini.attempts = [
+        [reply("Half", None), busy],
+        [busy],  # nothing new to show, so no second restart
+        [reply("Bec", None), reply("ause.")],
+    ]
+    events = [{"text": "Half"}, {"restart": True}, {"text": "Bec"}, {"text": "ause."}]
+    assert stream() == (200, [*events, {"done": True}])
+    assert clock == [1, 2]
+    assert history(api, session_id)[1]["content"] == "Because."
+    assert questions_today(db, user) == 1
+
+
+def test_a_stream_gives_up_before_the_reader_does(
+    api, db, user, session_id, gemini, stream, clock
+):
+    gemini.reply = [reply("Half", None), overloaded_times(100)]
+    status, events = stream()
+    assert (status, events[-1]) == (200, TRY_AGAIN)
+    assert 30 < sum(clock) <= llm.STREAM_PATIENCE.retry_until
+    assert history(api, session_id) == []
+    assert questions_today(db, user) == 0
 
 
 def test_stream_crash_hides_the_details(db, user, stream, gemini, monkeypatch, caplog):
