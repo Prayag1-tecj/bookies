@@ -31,7 +31,7 @@ def test_missing_database_url_fails_at_startup(monkeypatch):
         make_settings()
 
 
-def test_session_reaches_postgres_with_pgvector(needs_database):
+def test_session_reaches_postgres_with_pgvector(migrated_database):
     from app.core.deps import get_db
 
     session = next(get_db())

@@ -2,6 +2,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import models  # noqa: F401  (registers every table, so foreign keys resolve)
 from app.core.config import get_settings
 
 app = FastAPI(title="Bookies API")

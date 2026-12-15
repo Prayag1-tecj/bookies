@@ -32,5 +32,6 @@ backend/venv/Scripts/python.exe evaluation/with_env.py --env backend/.env.dev --
 
 ## Secrets
 - `backend/.env` holds the old Neon production database (paused).
-- `backend/.env.dev` holds the Docker dev database and the benchmark account.
-- Both are git-ignored. Never print their values.
+- `backend/.env.dev` holds the Docker dev database (Django: `bookies_dev`) and the benchmark account.
+- `backend-fastapi/.env.dev` points at FastAPI's own database, `bookies_api`, on the same server.
+- All are git-ignored. Never print their values.
