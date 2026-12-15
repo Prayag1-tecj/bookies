@@ -55,3 +55,10 @@ def release_book_slot(db: Session, user_id: int, size_mb: float) -> None:
             storage_used_mb=func.greatest(User.storage_used_mb - size_mb, 0),
         )
     )
+
+
+def count_question(db: Session, user_id: int) -> None:
+    """Count one answered question. The caller commits."""
+    db.execute(
+        update(User).where(User.id == user_id).values(questions_today=User.questions_today + 1)
+    )

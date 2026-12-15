@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.errors import install_error_handling
 from app.features.auth.router import router as auth_router
 from app.features.books.router import router as books_router
+from app.features.chat.router import router as chat_router
 
 app = FastAPI(title="Bookies API")
 
@@ -30,6 +31,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(books_router)
+app.include_router(chat_router)
 
 
 @app.head("/api/health/", include_in_schema=False)  # some uptime monitors use HEAD

@@ -1,0 +1,321 @@
+"""Chat endpoints. Expected bodies were captured from the real Django app. Gemini is faked."""
+import json
+
+import httpx
+import pytest
+from google.genai import types
+from sqlalchemy import delete, func, select
+
+from app.core.limits import MAX_QUESTIONS_PER_DAY
+from app.core.security import create_token
+from app.features.auth.models import User
+from app.features.books.models import Book
+from app.features.chat import llm, service
+from app.features.chat.models import ChatMessage, ChatSession
+from app.features.retrieval.service import Passage
+
+ASK = "/api/chat/ask/"
+CREATE = "/api/chat/sessions/create/"
+SESSIONS = "/api/chat/sessions/"
+NO_SESSION = {"error": "Chat session not found"}
+TRY_AGAIN = {"error": "Failed to generate an answer. Please try again."}
+
+
+class FakeGemini:
+    """Stands in for the SDK's client, so llm.py itself is tested too."""
+
+    def __init__(self):
+        self.models = self
+        self.prompts = []
+        self.reply = reply("Because.")
+
+    def generate_content(self, model, contents, config):
+        self.prompts.append(contents)
+        if callable(self.reply):
+            return self.reply()
+        return self.reply
+
+
+def reply(text=None, finish="STOP", blocked=None):
+    candidate = {"finish_reason": finish}
+    if text is not None:
+        candidate["content"] = {"parts": [{"text": text}]}
+    return types.GenerateContentResponse.model_validate(
+        {"prompt_feedback": {"block_reason": blocked}} if blocked else {"candidates": [candidate]}
+    )
+
+
+@pytest.fixture(autouse=True)
+def gemini(monkeypatch):
+    fake = FakeGemini()
+    monkeypatch.setattr(llm, "get_client", lambda: fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def searches(monkeypatch):
+    """Retrieval has its own tests. Records which book was searched, and for what."""
+    calls = []
+
+    def search(db, book_id, question):
+        calls.append((book_id, question))
+        return [Passage(4, "first {passage}", 0.9), Passage(2, "second", 0.8)]
+
+    monkeypatch.setattr(service.retrieval, "search", search)
+    return calls
+
+
+def make_user(db, name):
+    user = User(username=name, password_hash="x")
+    db.add(user)
+    db.commit()
+    return user
+
+
+def login(api, user):
+    api.headers["Authorization"] = f"Bearer {create_token(user.id, 'access')}"
+
+
+@pytest.fixture
+def user(api, db):
+    user = make_user(db, "reader")
+    login(api, user)
+    return user
+
+
+@pytest.fixture
+def book(db, user):
+    book = Book(user_id=user.id, title="T", file_path="t", file_type="TXT", file_size_mb=1)
+    db.add(book)
+    db.commit()
+    return book
+
+
+@pytest.fixture
+def session_id(api, book):
+    return api.post(CREATE, json={"book_id": book.id}).json()["id"]
+
+
+def ask(api, session_id, question="Why?"):
+    response = api.post(ASK, json={"session_id": session_id, "question": question})
+    return response.status_code, response.json()
+
+
+def history(api, session_id):
+    return api.get(f"/api/chat/history/{session_id}/").json()
+
+
+def questions_today(db, user):
+    db.refresh(user)
+    return user.questions_today
+
+
+def test_create_list_delete(api, db, book):
+    first = api.post(CREATE, json={"book_id": book.id})
+    assert first.status_code == 200  # not 201, as in Django
+    assert first.json() == {"id": first.json()["id"], "title": "New Chat", "book_id": book.id}
+    second = api.post(CREATE, json={"book_id": f" {book.id} ", "title": "  hi  "}).json()
+    assert second["title"] == "hi"
+
+    listed = api.get(SESSIONS).json()
+    assert all(item.pop("created_at").endswith("Z") for item in listed)
+    assert listed == [second, first.json()]
+
+    url = f"{SESSIONS}{second['id']}/"
+    assert ask(api, second["id"])[0] == 200
+    response = api.delete(url)
+    assert (response.status_code, response.json()) == (
+        200,
+        {"message": "Session deleted successfully"},
+    )
+    assert db.scalar(select(func.count()).select_from(ChatMessage)) == 0
+    response = api.delete(url)
+    assert (response.status_code, response.json()) == (404, NO_SESSION)
+
+
+@pytest.mark.parametrize(
+    ("title", "saved"),
+    [
+        (None, "New Chat"),
+        (" ", "New Chat"),
+        (5, "New Chat"),
+        ("x" * 300, "x" * 255),
+        ("a\x00b", "ab"),  # Django: 500
+        ("a\ud800b", "ab"),  # half an emoji
+    ],
+)
+def test_session_titles(api, book, title, saved):
+    # httpx cannot encode half an emoji itself.
+    body = json.dumps({"book_id": book.id, "title": title})
+    response = api.post(CREATE, content=body, headers={"Content-Type": "application/json"})
+    assert response.json()["title"] == saved
+
+
+@pytest.mark.parametrize(
+    ("value", "status", "error"),
+    [
+        (None, 400, "{} is required"),
+        ("", 400, "{} is required"),
+        ("abc", 400, "{} must be a valid integer"),
+        ("1.5", 400, "{} must be a valid integer"),
+        ([1], 400, "{} must be a valid integer"),
+        (0, 404, None),
+        (-1, 404, None),
+        (10**10, 404, None),
+        (10**30, 404, None),
+    ],
+)
+def test_bad_ids(api, user, value, status, error):
+    for url, field, missing in (
+        (CREATE, "book_id", "Book not found"),
+        (ASK, "session_id", "Chat session not found"),
+    ):
+        response = api.post(url, json={field: value, "question": "q"})
+        expected = {"error": error.format(field) if error else missing}
+        assert (response.status_code, response.json()) == (status, expected)
+
+
+def test_infinity_is_not_an_id(api, user):
+    headers = {"Content-Type": "application/json"}
+    response = api.post(CREATE, content='{"book_id": Infinity}', headers=headers)
+    assert response.json() == {"error": "book_id must be a valid integer"}
+
+
+def test_empty_and_odd_bodies(api, user):
+    assert api.post(CREATE, json={}).json() == {"error": "book_id is required"}
+    assert api.post(ASK, json={}).json() == {"error": "session_id is required"}
+    assert api.post(ASK, json=[1]).status_code == 400  # Django: 500
+
+
+def test_ask_saves_the_exchange(api, db, user, book, session_id, gemini, searches):
+    question = "why " * 40
+    assert ask(api, str(session_id), f"  {question}") == (200, {"answer": "Because."})
+
+    assert searches == [(book.id, question.strip())]
+    [prompt] = gemini.prompts
+    assert "first {passage}\n\nsecond" in prompt
+    assert question.strip() in prompt
+
+    gemini.reply = reply("Second answer.")
+    ask(api, session_id, "And then?")
+    messages = history(api, session_id)
+    assert all(message.pop("created_at").endswith("Z") for message in messages)
+    assert messages == [
+        {"role": "USER", "content": question.strip()},
+        {"role": "AI", "content": "Because."},
+        {"role": "USER", "content": "And then?"},
+        {"role": "AI", "content": "Second answer."},
+    ]
+    assert api.get(SESSIONS).json()[0]["title"] == question[:100]  # only the first one renames
+    assert questions_today(db, user) == 2
+
+
+def test_a_chosen_title_stays(api, book):
+    session = api.post(CREATE, json={"book_id": book.id, "title": "Mine"}).json()
+    ask(api, session["id"])
+    assert api.get(SESSIONS).json()[0]["title"] == "Mine"
+
+
+@pytest.mark.parametrize("question", [None, "", " ", 5, "\x00"])
+def test_question_is_required(api, session_id, question, gemini):
+    assert ask(api, session_id, question) == (400, {"error": "question is required"})
+    assert gemini.prompts == []
+
+
+def test_daily_limit(api, db, user, session_id, gemini):
+    user.questions_today = MAX_QUESTIONS_PER_DAY - 1
+    db.commit()
+    assert ask(api, session_id)[0] == 200
+    assert ask(api, session_id) == (403, {"error": "Daily question limit reached"})
+    assert api.post(ASK, json={}).status_code == 403  # checked before the body
+    assert len(gemini.prompts) == 1
+
+
+def raise_timeout():
+    raise httpx.ReadTimeout("too slow")
+
+
+REFUSED = {"error": "The AI declined to answer this question. Please try rephrasing it."}
+EMPTY = {"error": "The AI returned an empty answer. Please try again."}
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (raise_timeout, (503, TRY_AGAIN)),
+        (reply(blocked="PROHIBITED_CONTENT"), (422, REFUSED)),
+        (reply(finish="SAFETY"), (422, REFUSED)),
+        (reply("Half an ans", finish="RECITATION"), (422, REFUSED)),
+        (reply(), (503, EMPTY)),
+        (reply("  \n"), (503, EMPTY)),
+        (reply(finish="MAX_TOKENS"), (503, EMPTY)),
+        (types.GenerateContentResponse(), (503, EMPTY)),
+    ],
+)
+def test_no_answer_is_neither_saved_nor_counted(
+    api, db, user, session_id, gemini, result, expected
+):
+    gemini.reply = result
+    assert ask(api, session_id) == expected
+    assert history(api, session_id) == []
+    assert api.get(SESSIONS).json()[0]["title"] == "New Chat"
+    assert questions_today(db, user) == 0
+
+
+def test_a_cut_off_answer_is_kept_and_logged(api, session_id, gemini, caplog):
+    gemini.reply = reply("A long ans", finish="MAX_TOKENS")
+    assert ask(api, session_id) == (200, {"answer": "A long ans"})
+    assert "cut off" in caplog.text
+
+
+def test_missing_key_is_a_503(api, session_id, monkeypatch):
+    def no_key():
+        raise ValueError("No API key was provided")
+
+    monkeypatch.setattr(llm, "get_client", no_key)
+    assert ask(api, session_id) == (503, TRY_AGAIN)
+
+
+def test_no_database_connection_while_gemini_writes(api, db, session_id, gemini):
+    in_transaction = []
+
+    def answer():
+        in_transaction.append(db.in_transaction())
+        return reply("ok")
+
+    gemini.reply = answer
+    assert ask(api, session_id)[0] == 200
+    assert in_transaction == [False]
+
+
+def test_session_deleted_while_gemini_writes(api, db, user, session_id, gemini):
+    def answer():
+        db.execute(delete(ChatSession).where(ChatSession.id == session_id))
+        db.commit()
+        return reply("too late")
+
+    gemini.reply = answer
+    assert ask(api, session_id) == (404, NO_SESSION)
+    assert questions_today(db, user) == 0
+
+
+def test_other_users_cannot_reach_a_session(api, db, book, session_id, gemini):
+    login(api, make_user(db, "stranger"))
+    assert api.get(SESSIONS).json() == []
+    assert ask(api, session_id) == (404, NO_SESSION)
+    assert history(api, session_id) == NO_SESSION
+    assert api.delete(f"{SESSIONS}{session_id}/").status_code == 404
+    response = api.post(CREATE, json={"book_id": book.id})
+    assert (response.status_code, response.json()) == (404, {"error": "Book not found"})
+    assert gemini.prompts == []
+
+
+def test_login_is_required(api):
+    for method, url in (
+        ("GET", SESSIONS),
+        ("POST", CREATE),
+        ("POST", ASK),
+        ("GET", "/api/chat/history/1/"),
+        ("DELETE", f"{SESSIONS}1/"),
+    ):
+        assert api.request(method, url, json={}).status_code == 401
