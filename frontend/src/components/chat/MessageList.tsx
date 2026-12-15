@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type UIEvent } from 'react'
 import type { Message } from '@/types/chat'
 import { groupMessages } from '@/utils/groupMessages'
 import MessageGroup from './MessageGroup'
@@ -22,12 +22,26 @@ function MessageList({
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
-  // Auto-scroll on new messages and whenever the typing indicator
-  // appears/disappears — this same mechanism keeps the view pinned to
-  // the bottom as streamed tokens arrive later.
+  const isFollowing = useRef(true)
+  const lastScrollTop = useRef(0)
+
+  // A new message always scrolls into view
   useEffect(() => {
+    isFollowing.current = true
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isTyping])
+  }, [messages.length, isTyping])
+
+  // A growing answer keeps the view at the bottom, unless the reader scrolled up
+  useEffect(() => {
+    if (isFollowing.current) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
+    if (scrollTop < lastScrollTop.current) isFollowing.current = false
+    else if (scrollHeight - scrollTop - clientHeight < 40) isFollowing.current = true
+    lastScrollTop.current = scrollTop
+  }
 
   if (messages.length === 0 && !isTyping) {
     return (
@@ -42,7 +56,7 @@ function MessageList({
   const groups = groupMessages(messages)
 
   return (
-    <div className="flex-1 space-y-5 overflow-y-auto p-4 md:p-6">
+    <div onScroll={handleScroll} className="flex-1 space-y-5 overflow-y-auto p-4 md:p-6">
       {/* NOTE: for very long histories, this is the spot to introduce
           virtualization (e.g. react-window) or paginated loading instead
           of rendering every message at once. Not needed for current mock

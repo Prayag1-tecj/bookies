@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import axios from 'axios'
 import { ArrowLeft } from 'lucide-react'
 import { fetchBooks, findBookById } from '@/services/bookService'
 import { fetchSessionsForBook, createSession } from '@/services/sessionService'
-import { fetchMessages, askQuestion } from '@/services/messageService'
+import { fetchMessages, streamAnswer } from '@/services/messageService'
 import {
   buildBookWorkspaceSessionPath,
   ROUTES,
@@ -47,6 +47,14 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [messagesError, setMessagesError] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
+  const answerReading = useRef<AbortController | null>(null)
+
+  // The server still finishes and saves the answer, so it is there when the chat is reopened.
+  const stopReadingAnswer = () => {
+    answerReading.current?.abort()
+    setIsTyping(false)
+  }
+  useEffect(() => () => answerReading.current?.abort(), [])
 
   const loadMessages = useCallback(async (sessionId: string) => {
     setIsLoadingMessages(true)
@@ -100,12 +108,14 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
   // Sync when URL session param changes while workspace is already mounted
   useEffect(() => {
     if (!initialSessionId || initialSessionId === activeSessionId) return
+    stopReadingAnswer()
     setActiveSessionId(initialSessionId)
     loadMessages(initialSessionId)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSessionId])
 
   const handleSelectSession = async (id: string) => {
+    stopReadingAnswer()
     setActiveSessionId(id)
     setMessages([])
     setSendError(null)
@@ -120,6 +130,7 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
     try {
       const newSession = await createSession(bookId, 'New Chat')
       newSession.bookTitle = book.title
+      stopReadingAnswer()
       setSessions((prev) => [newSession, ...prev])
       setActiveSessionId(newSession.id)
       setMessages([])
@@ -142,12 +153,31 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
       status: 'sent',
       createdAt: new Date().toISOString(),
     }
+    const answerId = `temp-ai-${Date.now()}`
+    let answer = ''
+    const showText = (piece: string) => {
+      answer += piece
+      const answerMsg: Message = {
+        id: answerId,
+        sessionId: activeSessionId,
+        role: 'assistant',
+        content: answer,
+        status: 'streaming',
+        createdAt: new Date().toISOString(),
+      }
+      setIsTyping(false)
+      setMessages((prev) => [...prev.filter((m) => m.id !== answerId), answerMsg])
+    }
+
+    const reading = new AbortController()
+    answerReading.current = reading
     setMessages((prev) => [...prev, tempUserMsg])
     setIsTyping(true)
 
     try {
-      const answer = await askQuestion(activeSessionId, text)
+      await streamAnswer(activeSessionId, text, showText, reading.signal)
 
+      setMessages((prev) => prev.map((m) => (m.id === answerId ? { ...m, status: 'sent' } : m)))
       // Backend auto-renames "New Chat" sessions to the first question
       setSessions((prev) =>
         prev.map((s) =>
@@ -156,23 +186,15 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
             : s
         )
       )
-
-      const assistantMsg: Message = {
-        id: `temp-ai-${Date.now()}`,
-        sessionId: activeSessionId,
-        role: 'assistant',
-        content: answer,
-        status: 'sent',
-        createdAt: new Date().toISOString(),
-      }
-      setMessages((prev) => [...prev, assistantMsg])
     } catch (err: unknown) {
-      setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id))
+      if (reading.signal.aborted) return // another chat is open now
+      // A failed answer is not saved, so the part that arrived goes away too
+      setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id && m.id !== answerId))
       const message = errorMessage(err, 'Failed to get a response. Please try again.')
       const isLimitReached = axios.isAxiosError(err) && err.response?.status === 403
       setSendError(isLimitReached ? `${message}. Resets at ${questionResetTime()}.` : message)
     } finally {
-      setIsTyping(false)
+      if (!reading.signal.aborted) setIsTyping(false)
     }
   }
 
@@ -212,6 +234,7 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
     )
   }
 
+  const isAnswering = isTyping || messages.some((m) => m.status === 'streaming')
   const activeSession = sessions.find((s) => s.id === activeSessionId)
 
   return (
@@ -263,7 +286,7 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
 
         <MessageComposer
           onSend={handleSend}
-          disabled={!activeSessionId || isTyping || isLoadingMessages}
+          disabled={!activeSessionId || isAnswering || isLoadingMessages}
         />
       </div>
     </div>
