@@ -40,7 +40,7 @@ After changing a model, generate a migration, then read it before applying it:
 ```
 Then open http://127.0.0.1:8000/docs.
 
-The first upload downloads the embedding model (87 MB) into `embedding-model/`. Uploaded files go to `media/`. Both folders are git-ignored.
+The first upload downloads the embedding model (87 MB) into `embedding-model/`. That folder is git-ignored. Uploaded files are not kept, only their text.
 
 ## Test
 `venv/Scripts/python.exe -m pytest -q` skips the database tests. To include them, run pytest through `with_env.py` as above. They use a temporary `bookies_api_test` database, so your dev data is safe.

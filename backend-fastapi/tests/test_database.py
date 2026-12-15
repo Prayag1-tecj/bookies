@@ -30,7 +30,7 @@ def user(db):
 def book(db, user):
     book = add(
         db,
-        Book(user_id=user.id, title="T", file_path="books/t.pdf", file_type="PDF", file_size_mb=1),
+        Book(user_id=user.id, title="T", file_type="PDF", file_size_mb=1),
     )
     add(db, Document(book_id=book.id))
     return book

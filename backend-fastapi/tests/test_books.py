@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 from sqlalchemy import event, func, select
 
-from app.core.config import get_settings
 from app.core.limits import MAX_BOOKS_PER_USER
 from app.core.security import create_token
 from app.features.auth.models import User
@@ -22,11 +21,9 @@ NOT_FOUND = {"detail": "No Book matches the given query."}
 
 
 @pytest.fixture(autouse=True)
-def media(tmp_path, monkeypatch):
-    """Uploads go to a temporary folder, and no test needs the real model."""
-    monkeypatch.setattr(get_settings(), "media_dir", tmp_path)
+def fake_embed(monkeypatch):
+    """No test needs the real model."""
     monkeypatch.setattr(pipeline, "embed", lambda texts: [np.full(384, 0.5) for _ in texts])
-    return tmp_path
 
 
 def make_user(db, name):
@@ -56,16 +53,12 @@ def usage(db, user):
     return user.books_uploaded, user.storage_used_mb
 
 
-def stored_files(media):
-    return [path for path in media.rglob("*") if path.is_file()]
-
-
-def test_upload_list_detail_delete(api, db, user, media):
+def test_upload_list_detail_delete(api, db, user):
     response = upload(api, "my.book v2.txt", b"x " * MB)
     assert response.status_code == 201
     body = response.json()
     book_id = body["id"]
-    assert re.fullmatch(r"/media/books/[0-9a-f]{32}\.txt", body.pop("file"))
+    assert body.pop("file") == ""  # the file is not kept
     expected = {
         "id": book_id,
         "title": "my.book v2",
@@ -75,7 +68,6 @@ def test_upload_list_detail_delete(api, db, user, media):
     }
     assert body == expected
     assert usage(db, user) == (1, 2.0)
-    assert len(stored_files(media)) == 1
 
     [listed] = api.get("/api/books/").json()
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", listed.pop("created_at"))
@@ -85,7 +77,6 @@ def test_upload_list_detail_delete(api, db, user, media):
     response = api.delete(f"/api/books/{book_id}/delete/")
     assert (response.status_code, response.json()) == (200, {"message": "Book deleted successfully"})
     assert usage(db, user) == (0, 0.0)
-    assert stored_files(media) == []
     assert db.scalar(select(func.count()).select_from(Chunk)) == 0
 
     again = api.delete(f"/api/books/{book_id}/delete/")
@@ -145,11 +136,8 @@ def test_bad_titles(api, db, user):
     assert usage(db, user) == (0, 0.0)
 
 
-def test_file_name_never_reaches_the_disk(api, user, media):
-    response = upload(api, "../../x.txt")
-    assert response.json()["title"] == "x"
-    [path] = stored_files(media)
-    assert path.parent == media / "books"
+def test_title_from_a_file_name_with_folders(api, user):
+    assert upload(api, "../../x.txt").json()["title"] == "x"
 
 
 def test_no_file(api, user):
@@ -166,11 +154,10 @@ def test_no_file(api, user):
         ("a.exe", 5 * MB + 1, "File exceeds 5 MB limit"),
     ],
 )
-def test_refused_files(api, db, user, media, name, size, message):
+def test_refused_files(api, db, user, name, size, message):
     response = upload(api, name, b"x" * size)
     assert (response.status_code, response.json()) == (400, {"error": message})
     assert usage(db, user) == (0, 0.0)
-    assert stored_files(media) == []
 
 
 def test_file_of_exactly_the_limit_is_allowed(api, user):
@@ -182,22 +169,20 @@ def test_file_of_exactly_the_limit_is_allowed(api, user):
     [("a.pdf", b"not a pdf"), ("a.txt", b" \n "), ("a.pdf", sample_files.pdf([[]]))],
     ids=["damaged", "no text", "scanned"],
 )
-def test_unreadable_file_leaves_nothing_behind(api, db, user, media, name, data):
+def test_unreadable_file_leaves_nothing_behind(api, db, user, name, data):
     response = upload(api, name, data)
     assert (response.status_code, response.json()) == (400, CANNOT_PROCESS)
     assert usage(db, user) == (0, 0.0)
     assert db.scalar(select(func.count()).select_from(Book)) == 0
-    assert stored_files(media) == []
 
 
-def test_crash_during_ingestion_leaves_nothing_behind(api, db, user, media, monkeypatch):
+def test_crash_during_ingestion_leaves_nothing_behind(api, db, user, monkeypatch):
     def broken(texts):
         raise RuntimeError("model failed")
 
     monkeypatch.setattr(pipeline, "embed", broken)
     assert upload(api).status_code == 500
     assert usage(db, user) == (0, 0.0)
-    assert stored_files(media) == []
 
 
 def test_book_limit(api, db, user):

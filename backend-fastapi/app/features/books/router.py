@@ -43,7 +43,7 @@ def upload(
     return UploadResponse(
         id=book.id,
         title=book.title,
-        file=f"/media/{book.file_path}",  # as in Django; the file itself is not served
+        file="",  # Django sent the stored file's URL; here only the text is kept
         file_type=book.file_type,
         file_size_mb=book.file_size_mb,
         status=book.status,

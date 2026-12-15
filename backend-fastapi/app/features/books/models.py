@@ -15,7 +15,6 @@ class Book(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     title: Mapped[str] = mapped_column(String(255))
-    file_path: Mapped[str] = mapped_column(String(255))
     # No CHECK here: the extractor registry decides which types are allowed.
     file_type: Mapped[str] = mapped_column(String(10))
     file_size_mb: Mapped[float]

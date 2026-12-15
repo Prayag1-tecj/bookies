@@ -31,7 +31,7 @@ def user(db):
 
 
 def add_book(db, user, vectors):
-    book = Book(user_id=user.id, title="T", file_path="t", file_type="TXT", file_size_mb=1)
+    book = Book(user_id=user.id, title="T", file_type="TXT", file_size_mb=1)
     db.add(book)
     db.flush()
     db.add(Document(book_id=book.id, markdown="the whole book"))

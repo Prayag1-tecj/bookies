@@ -87,7 +87,7 @@ def user(api, db):
 
 @pytest.fixture
 def book(db, user):
-    book = Book(user_id=user.id, title="T", file_path="t", file_type="TXT", file_size_mb=1)
+    book = Book(user_id=user.id, title="T", file_type="TXT", file_size_mb=1)
     db.add(book)
     db.commit()
     return book

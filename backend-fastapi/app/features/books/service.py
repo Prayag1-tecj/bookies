@@ -1,13 +1,10 @@
 """Book logic, without any HTTP. The router turns these results into responses."""
-import shutil
 from pathlib import Path
 from typing import BinaryIO
-from uuid import uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.limits import MAX_BOOKS_PER_USER, MAX_FILE_SIZE_MB
 from app.features.auth.models import User
 from app.features.auth.service import claim_book_slot, release_book_slot
@@ -25,6 +22,7 @@ LIMIT_REACHED = "Book upload limit reached"
 def add_book(
     db: Session, user: User, file: BinaryIO | None, filename: str, size: int, title: str
 ) -> Book:
+    """Only the extracted text is kept. The file itself is gone when the request ends."""
     if user.books_uploaded >= MAX_BOOKS_PER_USER:
         raise UploadRefused(LIMIT_REACHED)
     if file is None:
@@ -40,7 +38,6 @@ def add_book(
     book = Book(
         user_id=user_id,
         title=title or Path(filename).stem.replace("\x00", "")[:255],
-        file_path=f"books/{uuid4().hex}.{file_type.lower()}",  # never the user's file name
         file_type=file_type,
         file_size_mb=round(size_mb, 2),
         status="PROCESSING",
@@ -53,7 +50,6 @@ def add_book(
 
     book_id = book.id
     try:
-        save_file(book.file_path, file)
         pipeline.ingest(db, book, file)
     except Exception as error:
         db.rollback()
@@ -75,30 +71,17 @@ def get_book(db: Session, user_id: int, book_id: int) -> Book | None:
 
 
 def delete_book(db: Session, user_id: int, book_id: int) -> bool:
-    """Delete the book, its text and chunks (by cascade) and its file. False if not found.
+    """Delete the book, and its text and chunks by cascade. False if not found.
 
     A single DELETE ... RETURNING, so a double click frees only one slot.
     """
-    deleted = db.execute(
+    size_mb = db.scalar(
         delete(Book)
         .where(Book.id == book_id, Book.user_id == user_id)
-        .returning(Book.file_path, Book.file_size_mb)
-    ).first()
-    if deleted is None:
+        .returning(Book.file_size_mb)
+    )
+    if size_mb is None:
         return False
-    release_book_slot(db, user_id, deleted.file_size_mb)
+    release_book_slot(db, user_id, size_mb)
     db.commit()
-    stored_file(deleted.file_path).unlink(missing_ok=True)
     return True
-
-
-def stored_file(file_path: str) -> Path:
-    return get_settings().media_dir / file_path
-
-
-def save_file(file_path: str, file: BinaryIO) -> None:
-    path = stored_file(file_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as target:
-        shutil.copyfileobj(file, target)
-    file.seek(0)
