@@ -19,6 +19,7 @@ import EmptyState from '@/components/ui/EmptyState'
 import RecentBookCard from '@/components/dashboard/RecentBookCard'
 import RecentSessionCard from '@/components/dashboard/RecentSessionCard'
 import Spinner from '@/components/ui/Spinner'
+import { questionResetTime } from '@/utils/questionReset'
 
 const BOOKS_LIMIT = 3
 const QUESTIONS_LIMIT = 50
@@ -87,7 +88,7 @@ function DashboardPage() {
               ? undefined
               : { value: questionsToday, max: QUESTIONS_LIMIT }
           }
-          helperText="Resets daily at midnight"
+          helperText={`Resets daily at ${questionResetTime()}`}
         />
         <StatCard
           label="Remaining Usage"

@@ -13,6 +13,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner'
 import ProfileAvatar from '@/components/settings/ProfileAvatar'
 import ProfileField from '@/components/settings/ProfileField'
 import ToggleSwitch from '@/components/settings/ToggleSwitch'
+import { questionResetTime } from '@/utils/questionReset'
 
 const BOOKS_LIMIT = 3
 const QUESTIONS_LIMIT = 50
@@ -130,7 +131,7 @@ function SettingsPage() {
                 value: profileData!.questionsToday,
                 max: QUESTIONS_LIMIT,
               }}
-              helperText="Resets daily at midnight"
+              helperText={`Resets daily at ${questionResetTime()}`}
             />
             <StatCard
               label="Remaining Questions"

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Upload, BookMarked } from 'lucide-react'
 import { fetchBooks, deleteBook } from '@/services/bookService'
 import type { Book } from '@/types/book'
+import { errorMessage } from '@/utils/errorMessage'
 import BookCard from '@/components/books/BookCard'
 import SearchInput from '@/components/ui/SearchInput'
 import Button from '@/components/ui/Button'
@@ -27,8 +28,8 @@ function BooksPage() {
     try {
       const data = await fetchBooks()
       setBooks(data)
-    } catch {
-      setError('Failed to load your books. Please try again.')
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to load your books. Please try again.'))
     } finally {
       setIsLoading(false)
     }
@@ -70,8 +71,8 @@ function BooksPage() {
       await deleteBook(bookToDelete.id)
       setBooks((prev) => prev.filter((b) => b.id !== bookToDelete.id))
       setBookToDelete(null)
-    } catch {
-      setError('Failed to delete the book. Please try again.')
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to delete the book. Please try again.'))
       setBookToDelete(null)
     } finally {
       setIsDeleting(false)

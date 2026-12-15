@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import axios from 'axios'
 import { ArrowLeft } from 'lucide-react'
 import { fetchBooks, findBookById } from '@/services/bookService'
 import { fetchSessionsForBook, createSession } from '@/services/sessionService'
@@ -8,6 +9,8 @@ import {
   buildBookWorkspaceSessionPath,
   ROUTES,
 } from '@/routes/paths'
+import { errorMessage } from '@/utils/errorMessage'
+import { questionResetTime } from '@/utils/questionReset'
 import type { Book } from '@/types/book'
 import type { ChatSession, Message } from '@/types/chat'
 import SessionSidebar from '@/components/chat/SessionSidebar'
@@ -122,8 +125,8 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
       setMessages([])
       setSendError(null)
       navigate(buildBookWorkspaceSessionPath(bookId, newSession.id))
-    } catch {
-      setWorkspaceError('Failed to create a new chat session.')
+    } catch (err) {
+      setWorkspaceError(errorMessage(err, 'Failed to create a new chat session.'))
     }
   }
 
@@ -165,16 +168,9 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
       setMessages((prev) => [...prev, assistantMsg])
     } catch (err: unknown) {
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id))
-      const axiosErr = err as {
-        response?: { status: number }
-      }
-      if (axiosErr?.response?.status === 403) {
-        setSendError('Daily question limit reached. Resets at midnight.')
-      } else if (!axiosErr?.response) {
-        setSendError('Cannot reach the server. Check your connection.')
-      } else {
-        setSendError('Failed to get a response. Please try again.')
-      }
+      const message = errorMessage(err, 'Failed to get a response. Please try again.')
+      const isLimitReached = axios.isAxiosError(err) && err.response?.status === 403
+      setSendError(isLimitReached ? `${message}. Resets at ${questionResetTime()}.` : message)
     } finally {
       setIsTyping(false)
     }

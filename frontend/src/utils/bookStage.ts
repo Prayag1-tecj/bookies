@@ -7,7 +7,7 @@ const STAGE_LABELS = {
 }
 
 export function stageLabel(stage: Book['stage']): string {
-  return stage ? STAGE_LABELS[stage] : 'Processing your book...'
+  return (stage && STAGE_LABELS[stage]) || 'Processing your book...'
 }
 
 export function failureReason(book: Book): string {

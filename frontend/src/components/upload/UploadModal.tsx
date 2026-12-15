@@ -4,6 +4,7 @@ import { validateFile } from '@/utils/fileValidation'
 import { uploadBook } from '@/services/bookService'
 import type { Book } from '@/types/book'
 import { failureReason } from '@/utils/bookStage'
+import { errorMessage } from '@/utils/errorMessage'
 import DropZone from './DropZone'
 import UploadFileItem, { type StagedFile } from './UploadFileItem'
 import Button from '@/components/ui/Button'
@@ -85,18 +86,13 @@ function UploadModal({ isOpen, onClose, books, onUploaded, onDiscardFailed }: Up
         onUploaded(newBook)
       })
       .catch((err) => {
-        let errorMessage = 'Something went wrong while preparing your book. Please try again.'
-        if (err?.response?.status === 400) {
-          const data = err.response.data
-          errorMessage = data?.error ?? errorMessage
-        } else if (err?.code === 'ECONNABORTED') {
-          errorMessage = 'Processing is taking longer than expected. Refresh your library before trying again.'
-        } else if (!err?.response) {
-          errorMessage = 'Cannot reach the server. Check your connection and try again.'
-        }
+        const message = errorMessage(
+          err,
+          'Something went wrong while uploading your book. Please try again.'
+        )
         setStagedFiles((prev) =>
           prev.map((f) =>
-            f.id === staged.id ? { ...f, status: 'error', errorMessage } : f
+            f.id === staged.id ? { ...f, status: 'error', errorMessage: message } : f
           )
         )
       })
