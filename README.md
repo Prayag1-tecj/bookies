@@ -119,7 +119,7 @@ The backend is being moved to FastAPI with vector search inside PostgreSQL. It i
 | Server peak memory | 1,884 MB | **374 MB** |
 | PDF upload until ready | 22.4 s | **15.7 s** |
 | EPUB, DOCX and TXT upload until ready | **9–10 s** | 14–15 s |
-| First words of an answer (median) | no streaming | **1.4 s** |
+| First words of an answer (median) | no streaming | **1.3 s** |
 
 The slower uploads are a deliberate trade: smaller chunks find the right passage more often, but take longer to embed. [Full results, method and limits](debugging-and-improvements/003-django-vs-fastapi-results.md).
 
