@@ -3,7 +3,9 @@ import re
 import unicodedata
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict
+
+from app.core.validation import NoNulls, text
 
 USERNAME = re.compile(r"[\w.@+-]+")
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")  # the same check as the register page
@@ -12,12 +14,6 @@ EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")  # the same check as the registe
 def normalize(value):
     """One spelling per username: "ﬁona" (with a ligature) and "fiona" are the same."""
     return unicodedata.normalize("NFKC", value) if isinstance(value, str) else value
-
-
-def no_null_characters(value: str) -> str:
-    if "\x00" in value:  # Postgres cannot store them
-        raise ValueError("Null characters are not allowed.")
-    return value
 
 
 def valid_username(value: str) -> str:
@@ -33,18 +29,6 @@ def valid_email(value: str) -> str:
     if value and not EMAIL.fullmatch(value):  # blank is allowed, as in Django
         raise ValueError("Enter a valid email address.")
     return value
-
-
-def text(min_length: int | None = None, max_length: int | None = None) -> StringConstraints:
-    """Trims surrounding spaces, passwords included, as Django REST Framework does.
-
-    Put it first: after a validator, Pydantic words its length errors differently.
-    (A BeforeValidator still runs before it, wherever it is listed.)
-    """
-    return StringConstraints(strip_whitespace=True, min_length=min_length, max_length=max_length)
-
-
-NoNulls = AfterValidator(no_null_characters)
 
 
 class RegisterRequest(BaseModel):
