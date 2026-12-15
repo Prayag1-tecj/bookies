@@ -7,7 +7,7 @@ Replaces `backend/` (Django) at cutover. Same URLs and JSON, so the frontend doe
 - `app/features/`: one folder per feature (auth, books, ingestion, retrieval, chat)
 - `app/models.py`: imports every feature's tables; a new feature with tables adds a line here
 - `alembic/versions/`: database migrations
-- `scripts/`: command-line tools, such as the upload benchmark
+- `scripts/`: command-line tools: the upload benchmark and the retrieval evaluation (`evaluate_rag.py`)
 
 To support a new file format, add one file to `app/features/ingestion/extractors/`.
 
