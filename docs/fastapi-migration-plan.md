@@ -233,13 +233,13 @@ ORDER BY embedding <=> :question_vector LIMIT 5;
 
 ### Phase 7: Fixes found during the review
 One small commit each, measured where that makes sense:
-1. **Better, Markdown-aware chunks:**
+1. **Better, Markdown-aware chunks** (done; results in `bug-fixes/006`; Gemini now gets 12 chunks instead of 5, the same amount of text)**:**
    - Split at headings first, so a chunk never straddles two chapters.
    - Then cut into pieces of about 200 words with a 40-word overlap. Today's 500-word chunks are cut off at the model's 256-token limit, so most of each chunk is never embedded.
    - Each chunk keeps its heading path and page number in new nullable columns, added with an Alembic migration. These make answers like "Chapter 3, p. 41" possible later.
    - Re-embed the existing books, then rerun the Hit Rate and MRR evals. Compare averages over several chunk offsets, not single runs (`bug-fixes/012`).
-2. **Daily limit reset:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used. (Today the "daily" limit never resets, so it is really 50 questions per account, ever.) Make the check and the increment one atomic SQL `UPDATE ... WHERE questions_today < 50`, run before Gemini, so two questions sent at the same moment can't get past the limit. If the answer then fails, give the question back (decrement), so a failed answer still doesn't count.
-3. **Stop storing uploaded files:** extract the text from a temporary file, then discard the file. Render's free disk is wiped on every restart anyway, and the text is already safe in Postgres.
+2. **Daily limit reset** (done)**:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used. (Today the "daily" limit never resets, so it is really 50 questions per account, ever.) Make the check and the increment one atomic SQL `UPDATE ... WHERE questions_today < 50`, run before Gemini, so two questions sent at the same moment can't get past the limit. If the answer then fails, give the question back (decrement), so a failed answer still doesn't count.
+3. **Stop storing uploaded files** (done; `file` in the upload response is now an empty string)**:** extract the text from a temporary file, then discard the file. Render's free disk is wiped on every restart anyway, and the text is already safe in Postgres.
 4. *(Recommended, small frontend change)* **Streaming answers:** a new `POST /api/chat/ask/stream/` endpoint using Server-Sent Events. Gemini's words appear as they are generated instead of after the full wait. The old `/ask/` endpoint stays, and the full answer is still saved to the database when the stream ends. This is free and already on the README roadmap.
 5. *(Planned, small frontend change)* **Background processing with a progress screen:**
    - The upload returns immediately with status `PROCESSING`.

@@ -1,6 +1,6 @@
 # 004. The "daily" question limit never resets
 
-**Status:** Found; fix planned (Phase 7) | **Found:** 15 Dec 2026, in code review
+**Status:** Fixed in FastAPI (Phase 7), not merged yet | **Found:** 15 Dec 2026, in code review
 
 ## Symptom
 The app promises 50 questions **a day**. After 50 questions a user is blocked **forever**.
@@ -16,17 +16,20 @@ if profile.questions_today >= 50:
 request.user.profile.questions_today += 1   # only ever goes up
 ```
 
-## Fix (planned)
-Before checking, reset the counter if the stored date is not today:
+## Fix
+The reset happens inside the same `UPDATE` that counts the question ([005](005-question-limit-race-condition.md)), so no nightly job is needed:
 
 ```python
-today = date.today()
-if user.last_reset_date != today:
-    user.questions_today = 0
-    user.last_reset_date = today
+# app/features/auth/service.py (FastAPI)
+.values(
+    questions_today=case((same_day, User.questions_today + 1), else_=1),
+    last_reset_date=today,
+)
 ```
+The stored number can be yesterday's until the next question, so the profile page shows 0 when the date is not today. A day starts at midnight UTC (5:30 AM in India).
 
-(In FastAPI this is merged into the single atomic UPDATE from [005](005-question-limit-race-condition.md).)
+## Result
+A user who used all 50 questions yesterday: blocked forever → can ask again, and the count starts at 1. Covered by a test.
 
 ## Concept
 - **Dead field / incomplete feature:** a schema field with no code path that writes it is a warning sign.

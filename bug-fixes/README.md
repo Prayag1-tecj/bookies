@@ -9,9 +9,9 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 001 | [Every question downloaded about 75 MB (retrieval over-fetch)](001-retrieval-over-fetch.md) | Performance / database | Fixed in FastAPI (Phase 5), not merged yet |
 | 002 | [A benchmark paused the production database](002-benchmark-paused-production-db.md) | Incident / cloud cost | Resolved (process change) |
 | 003 | [Uploads made one database INSERT per row](003-one-insert-per-row.md) | Performance / database | Fixed in FastAPI (Phase 4), not merged yet |
-| 004 | [The "daily" question limit never resets](004-daily-limit-never-resets.md) | Logic bug | Found; fix planned (Phase 7) |
-| 005 | [Parallel requests can get past the question limit](005-question-limit-race-condition.md) | Concurrency | Found; fix planned (Phase 7) |
-| 006 | [Most of each chunk was never embedded](006-chunks-cut-by-token-limit.md) | RAG quality | Found; fix planned (Phase 7) |
+| 004 | [The "daily" question limit never resets](004-daily-limit-never-resets.md) | Logic bug | Fixed in FastAPI (Phase 7), not merged yet |
+| 005 | [Parallel requests can get past the question limit](005-question-limit-race-condition.md) | Concurrency | Fixed in FastAPI (Phase 7), not merged yet |
+| 006 | [Most of each chunk was never embedded](006-chunks-cut-by-token-limit.md) | RAG quality | Fixed in FastAPI (Phase 7), not merged yet |
 | 007 | [Windows blocked the local pgvector install](007-windows-blocked-pgvector.md) | Dev environment | Resolved (Docker) |
 | 008 | [Windows blocked two Python database packages](008-windows-blocked-python-packages.md) | Dev environment | Resolved (Phase 1) |
 | 009 | [Two auth requests crashed with a 500](009-auth-crashes.md) | Validation / API | Fixed in FastAPI (Phase 3), not merged yet |
