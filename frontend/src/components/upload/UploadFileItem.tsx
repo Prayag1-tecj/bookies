@@ -1,4 +1,6 @@
 import { FileText, CheckCircle2, XCircle, X, RotateCcw, LoaderCircle } from 'lucide-react'
+import type { BookStage } from '@/types/book'
+import { stageLabel } from '@/utils/bookStage'
 import { formatFileSize } from '@/utils/formatFileSize'
 
 export type UploadStatus = 'pending' | 'uploading' | 'processing' | 'success' | 'error'
@@ -9,6 +11,8 @@ export interface StagedFile {
   status: UploadStatus
   progress: number
   errorMessage?: string
+  bookId?: string // set once the server has the file
+  stage?: BookStage | null
 }
 
 interface UploadFileItemProps {
@@ -57,7 +61,7 @@ function UploadFileItem({ staged, onRemove, onRetry, disabled = false }: UploadF
 
         {status === 'processing' && (
           <>
-            <p className="mt-1 text-xs text-brand-300">Processing your book...</p>
+            <p className="mt-1 text-xs text-brand-300">{stageLabel(staged.stage ?? null)}</p>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-border">
               <div className="h-full w-1/2 animate-pulse rounded-full bg-brand-500/80" />
             </div>

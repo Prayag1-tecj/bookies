@@ -11,6 +11,8 @@ import UploadModal from '@/components/upload/UploadModal'
 import Spinner from '@/components/ui/Spinner'
 import ErrorBanner from '@/components/ui/ErrorBanner'
 
+const POLL_INTERVAL_MS = 2000
+
 function BooksPage() {
   const [books, setBooks] = useState<Book[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -34,6 +36,33 @@ function BooksPage() {
 
   useEffect(() => { loadBooks() }, [loadBooks])
 
+  // The server processes books in the background, so ask for news until every book is done.
+  const isAnyProcessing = books.some((b) => b.status === 'processing')
+
+  useEffect(() => {
+    if (!isAnyProcessing) return
+    let isActive = true
+    let timeout: number
+
+    const poll = async () => {
+      try {
+        const latest = await fetchBooks()
+        if (!isActive) return
+        // Only updates: a book added or deleted during this request must stay as it is here.
+        setBooks((prev) => prev.map((b) => latest.find((l) => l.id === b.id) ?? b))
+      } catch {
+        // The next round tries again
+      }
+      if (isActive) timeout = window.setTimeout(poll, POLL_INTERVAL_MS)
+    }
+
+    timeout = window.setTimeout(poll, POLL_INTERVAL_MS)
+    return () => {
+      isActive = false
+      window.clearTimeout(timeout)
+    }
+  }, [isAnyProcessing])
+
   const handleConfirmDelete = async () => {
     if (!bookToDelete) return
     setIsDeleting(true)
@@ -49,8 +78,13 @@ function BooksPage() {
     }
   }
 
-  const handleUploadSuccess = (newBook: Book) => {
+  const handleUploaded = useCallback((newBook: Book) => {
     setBooks((prev) => [newBook, ...prev])
+  }, [])
+
+  const handleDiscardFailed = async (bookId: string) => {
+    await deleteBook(bookId)
+    setBooks((prev) => prev.filter((b) => b.id !== bookId))
   }
 
   return (
@@ -112,7 +146,9 @@ function BooksPage() {
       <UploadModal
         isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)}
-        onUploadSuccess={handleUploadSuccess}
+        books={books}
+        onUploaded={handleUploaded}
+        onDiscardFailed={handleDiscardFailed}
       />
     </div>
   )

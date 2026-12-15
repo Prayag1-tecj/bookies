@@ -1,5 +1,5 @@
 import api from './api'
-import type { Book, BookStatus } from '@/types/book'
+import type { Book, BookStage, BookStatus } from '@/types/book'
 
 // ─── Backend response shapes ──────────────────────────────────────────────────
 
@@ -9,6 +9,8 @@ interface BookListResponse {
   file_type: string
   file_size_mb: number
   status: string
+  stage?: string | null
+  error?: string | null
   created_at: string
 }
 
@@ -47,6 +49,8 @@ function transformBook(raw: BookListResponse | BookUploadResponse): Book {
     fileType: raw.file_type as Book['fileType'],
     fileSizeMb: raw.file_size_mb,
     status: raw.status.toLowerCase() as BookStatus,
+    stage: 'stage' in raw && raw.stage ? (raw.stage.toLowerCase() as BookStage) : null,
+    error: ('error' in raw && raw.error) || null,
     uploadedAt: 'created_at' in raw ? raw.created_at : new Date().toISOString(),
     coverColorClass: coverColor(raw.id),
   }
