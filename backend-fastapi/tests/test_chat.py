@@ -21,6 +21,7 @@ CREATE = "/api/chat/sessions/create/"
 SESSIONS = "/api/chat/sessions/"
 NO_SESSION = {"error": "Chat session not found"}
 TRY_AGAIN = {"error": "Failed to generate an answer. Please try again."}
+REAL_GET_CLIENT = llm.get_client  # the gemini fixture replaces it
 
 
 class FakeGemini:
@@ -315,10 +316,7 @@ def test_a_cut_off_answer_is_kept_and_logged(api, session_id, gemini, caplog):
 
 
 def test_missing_key_is_a_503(api, session_id, monkeypatch):
-    def no_key():
-        raise ValueError("No API key was provided")
-
-    monkeypatch.setattr(llm, "get_client", no_key)
+    monkeypatch.setattr(llm, "get_client", REAL_GET_CLIENT)  # conftest.py removes the key
     assert ask(api, session_id) == (503, TRY_AGAIN)
 
 

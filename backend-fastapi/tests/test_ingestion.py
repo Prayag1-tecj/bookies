@@ -38,7 +38,7 @@ def test_null_characters_are_removed():
 
 def test_docx_keeps_structure():
     assert convert(sample_files.docx(), "DOCX") == (
-        "# My Book\n\n## Chapter\n\nPlain text.\n\n- a point\n\n"
+        "# My Book\n\n## Chapter\n\nPlain text.\n\n- a point\n\n1. a step\n\n"
         "| Name | Age |\n| --- | --- |\n| A\\|B | 7 |\n\nAfter the table."
     )
 

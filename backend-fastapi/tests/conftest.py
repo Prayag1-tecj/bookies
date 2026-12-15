@@ -6,6 +6,9 @@ from sqlalchemy import create_engine, make_url, text
 from app.core.config import Settings
 
 os.environ["SECRET_KEY"] = "test-only-" + "x" * 32
+# Without a key, a test that forgets to fake Gemini fails instead of using up the free quota.
+os.environ["GEMINI_API_KEY"] = ""
+os.environ.pop("GOOGLE_API_KEY", None)  # the SDK would fall back to it
 
 # Tests never touch the database in DATABASE_URL. They get an empty one next to it,
 # "<name>_test", created for each run. Without a DATABASE_URL, database tests skip.

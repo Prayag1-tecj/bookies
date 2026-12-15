@@ -48,6 +48,7 @@ def docx() -> bytes:
     document.add_heading("Chapter", level=2)
     document.add_paragraph("Plain text.")
     document.add_paragraph("a point", style="List Bullet")
+    document.add_paragraph("a step", style="List Number")
     table = document.add_table(rows=2, cols=2)
     for cell, text in zip(table._cells, ["Name", "Age", "A|B", "7"], strict=True):
         cell.text = text

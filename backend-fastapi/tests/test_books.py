@@ -268,6 +268,20 @@ def test_book_limit(api, db, user):
     assert upload(api).status_code == 201
 
 
+def test_a_parallel_upload_cannot_pass_the_limit(api, db, user, monkeypatch):
+    user.books_uploaded = MAX_BOOKS_PER_USER - 1
+    db.commit()
+
+    def claim(*args):  # after the first check, another upload gets in
+        claim_book_slot(*args)
+        return claim_book_slot(*args)
+
+    monkeypatch.setattr(service, "claim_book_slot", claim)
+    response = upload(api)
+    assert (response.status_code, response.json()) == (400, {"error": service.LIMIT_REACHED})
+    assert api.get("/api/books/").json() == []
+
+
 def test_slot_counting_stops_at_the_limits(db, user):
     claims = [claim_book_slot(db, user.id, 1) for _ in range(MAX_BOOKS_PER_USER + 1)]
     assert claims == [True] * MAX_BOOKS_PER_USER + [False]
