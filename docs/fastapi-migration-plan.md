@@ -252,7 +252,7 @@ One small commit each, measured where that makes sense:
 **Push:** one commit per fix.
 
 ### Phase 8: Tests and CI
-**What:** pytest tests per slice (`tests/auth`, `tests/books`, `tests/ingestion`, `tests/retrieval`, `tests/chat`), with Gemini mocked so tests cost nothing, plus a GitHub Actions workflow that runs them on every push.
+**What:** pytest tests per slice (one file each, such as `tests/test_auth.py`, plus `tests/test_app.py` for the parts working together), with Gemini mocked so tests cost nothing, plus a GitHub Actions workflow that runs them on every push.
 **Why:** it catches breakage before it reaches the live site.
 **Push:** `test: API tests`, `ci: GitHub Actions workflow`
 
