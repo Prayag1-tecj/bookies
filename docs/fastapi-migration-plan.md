@@ -158,6 +158,16 @@ How Django pieces map to FastAPI:
 | `chat` | `chat_sessions`, `chat_messages` |
 
 The first Alembic migration also runs `CREATE EXTENSION IF NOT EXISTS vector`.
+
+**Usage limits must carry over unchanged.** They let many people try the app on free tiers. Keep them in one place, `app/core/limits.py`, and give each one a test in Phase 8. The `users` table keeps `plan`, `books_uploaded`, `questions_today`, `storage_used_mb` and `last_reset_date`.
+
+| Limit | Value | Checked in | Response when exceeded (keep it identical) |
+|---|---|---|---|
+| Books per user (deleting a book frees a slot) | 3 | books upload | 400 `{"error": "Book upload limit reached"}` |
+| File size | 5 MB | books upload | 400 `{"error": "File exceeds 5 MB limit"}` |
+| Questions per day | 50 | chat ask, checked before calling Gemini | 403 `{"error": "Daily question limit reached"}` |
+
+A failed answer doesn't count against the limit, as today (Phase 7 makes the counting race-free). The profile endpoint keeps returning `plan`, `books_uploaded`, `questions_today` and `storage_used_mb`.
 **Why:** production starts on a fresh database, so we don't have to copy Django's table layout. Storing the embedding directly on the chunk removes a join and a whole table.
 **You'll learn:** ORM models, database sessions, and what Alembic migrations are.
 **Push:** `feat(db): SQLAlchemy models + initial Alembic migration`
@@ -227,7 +237,7 @@ One small commit each, measured where that makes sense:
    - Then cut into pieces of about 200 words with a 40-word overlap. Today's 500-word chunks are cut off at the model's 256-token limit, so most of each chunk is never embedded.
    - Each chunk keeps its heading path and page number in new nullable columns, added with an Alembic migration. These make answers like "Chapter 3, p. 41" possible later.
    - Re-embed the existing books, then rerun the Hit Rate and MRR evals.
-2. **Daily limit reset:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used.
+2. **Daily limit reset:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used. (Today the "daily" limit never resets, so it is really 50 questions per account, ever.) Make the check and the increment one atomic SQL `UPDATE ... WHERE questions_today < 50`, run before Gemini, so two questions sent at the same moment can't get past the limit. If the answer then fails, give the question back (decrement), so a failed answer still doesn't count.
 3. **Stop storing uploaded files:** extract the text from a temporary file, then discard the file. Render's free disk is wiped on every restart anyway, and the text is already safe in Postgres.
 4. *(Recommended, small frontend change)* **Streaming answers:** a new `POST /api/chat/ask/stream/` endpoint using Server-Sent Events. Gemini's words appear as they are generated instead of after the full wait. The old `/ask/` endpoint stays, and the full answer is still saved to the database when the stream ends. This is free and already on the README roadmap.
 5. *(Planned, small frontend change)* **Background processing with a progress screen:**
