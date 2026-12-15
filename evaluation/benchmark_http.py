@@ -125,16 +125,16 @@ class Client:
 
 
     def ask(self, session_id, question, stream):
-        """Returns (problem or None, answer, ms to the first words, ms to the complete answer)."""
+        """Returns (problem or None, answer, ms to the first words, ms to the complete answer, restarts)."""
         body = {"session_id": session_id, "question": question}
         if not stream:
             response, ms = self.call("POST", "/api/chat/ask/", json=body)
             if response.status_code != 200:
-                return f"{response.status_code}: {response.text[:300]}", "", None, ms
-            return None, response.json().get("answer", ""), None, ms
+                return f"{response.status_code}: {response.text[:300]}", "", None, ms, 0
+            return None, response.json().get("answer", ""), None, ms, 0
 
         start = time.perf_counter()
-        answer, first_ms, problem = "", None, "the stream ended without a done event"
+        answer, first_ms, restarts, problem = "", None, 0, "the stream ended without a done event"
         with self.session.post(self.base_url + "/api/chat/ask/stream/", json=body, stream=True, timeout=900) as response:
             if response.status_code != 200:
                 problem = f"{response.status_code}: {response.text[:300]}"
@@ -147,11 +147,13 @@ class Client:
                     if event.get("text"):
                         first_ms = first_ms or (time.perf_counter() - start) * 1000
                         answer += event["text"]
+                    elif event.get("restart"):
+                        answer, restarts = "", restarts + 1
                     elif "error" in event:
                         problem = event["error"]
                     elif event.get("done"):
                         problem = None
-        return problem, answer, first_ms, (time.perf_counter() - start) * 1000
+        return problem, answer, first_ms, (time.perf_counter() - start) * 1000, restarts
 
 
 def start_server(command, cwd, base_url, timeout_s, log_path):
@@ -246,13 +248,13 @@ def main():
             for run in range(args.warmup + args.runs):
                 kind = "warmup" if run < args.warmup else "measured"
                 for index, item in enumerate(questions):
-                    problem, answer, first_ms, ms = client.ask(session_id, item["question"], args.stream)
+                    problem, answer, first_ms, ms, restarts = client.ask(session_id, item["question"], args.stream)
                     ok = problem is None
                     asks.append({"case_id": item.get("id"), "run": run + 1, "kind": kind,
                                  "first_ask_of_server": run == 0 and index == 0,
                                  "ok": ok, "ms": round(ms, 1),
                                  "first_words_ms": round(first_ms, 1) if first_ms else None,
-                                 "answer_chars": len(answer)})
+                                 "restarts": restarts, "answer_chars": len(answer)})
                     first = f", first words {first_ms:.0f} ms" if first_ms else ""
                     print(f"ask {item.get('id')} run {run + 1} ({kind}): {ms:.0f} ms{first} "
                           f"[{'ok' if ok else problem}]", flush=True)
@@ -285,6 +287,7 @@ def main():
         "ask_success_rate": round(len(all_ok_asks) / len(asks), 3) if asks else None,
         "asks_over_frontend_timeout": (sum(1 for r in all_ok_asks if r["ms"] > FRONTEND_TIMEOUT_MS)
                                        if asks else None),
+        "answers_restarted": sum(1 for r in asks if r["restarts"]) if args.stream else None,
         "asks_total": len(asks),
         "errors": len(errors),
     }
