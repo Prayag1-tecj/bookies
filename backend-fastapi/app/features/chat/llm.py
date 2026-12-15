@@ -1,5 +1,6 @@
 """Question + passages → an answer from Gemini. The only file that knows about Gemini."""
 import logging
+from collections.abc import Iterator
 from functools import cache
 
 from google import genai
@@ -94,19 +95,47 @@ def get_client() -> genai.Client:
 
 def generate_answer(question: str, context: str) -> str:
     try:
-        response = get_client().models.generate_content(
-            model=MODEL,
-            contents=PROMPT.format(context=context, question=question),
-            config=GENERATION,
-        )
+        response = get_client().models.generate_content(**request(question, context))
     except Exception as error:  # no key, no network, timeout, quota used up, Gemini down
         logger.exception("Gemini request failed")
         raise AnswerFailed from error
-    return read_answer(response)
+    reason = finish_reason(response)
+    text = response.text or ""
+    check_complete(text, reason)
+    return text
 
 
-def read_answer(response: types.GenerateContentResponse) -> str:
-    """The answer's text. Gemini can also reply "successfully" with nothing usable."""
+def stream_answer(question: str, context: str) -> Iterator[str]:
+    """The answer in pieces, as Gemini writes them. Can still fail after some pieces."""
+    text = ""
+    reason = None
+    try:
+        for response in get_client().models.generate_content_stream(**request(question, context)):
+            reason = finish_reason(response) or reason
+            if response.text:
+                text += response.text
+                yield response.text
+    except AnswerRefused:
+        raise
+    except Exception as error:
+        logger.exception("Gemini request failed")
+        raise AnswerFailed from error
+    check_complete(text, reason)
+    if reason is None:  # Gemini always ends with a reason, so the connection broke
+        logger.warning("Gemini's answer stopped halfway")
+        raise AnswerFailed
+
+
+def request(question: str, context: str) -> dict:
+    return {
+        "model": MODEL,
+        "contents": PROMPT.format(context=context, question=question),
+        "config": GENERATION,
+    }
+
+
+def finish_reason(response: types.GenerateContentResponse) -> types.FinishReason | None:
+    """Why Gemini stopped, or None while it is still writing. Raises if its filters did it."""
     feedback = response.prompt_feedback
     if feedback and feedback.block_reason:
         logger.warning("Gemini blocked the question: %s", feedback.block_reason)
@@ -115,9 +144,13 @@ def read_answer(response: types.GenerateContentResponse) -> str:
     if reason in REFUSALS:
         logger.warning("Gemini stopped the answer: %s", reason)
         raise AnswerRefused
-    if not response.text or not response.text.strip():
+    return reason
+
+
+def check_complete(text: str, reason: types.FinishReason | None) -> None:
+    """Gemini can also reply "successfully" with nothing usable."""
+    if not text.strip():
         logger.warning("Gemini sent an empty answer: %s", reason)
         raise AnswerFailed("The AI returned an empty answer. Please try again.")
     if reason == types.FinishReason.MAX_TOKENS:
         logger.warning("Answer cut off at %s tokens", GENERATION.max_output_tokens)
-    return response.text

@@ -1,6 +1,9 @@
 """Chat endpoints. Expected bodies were captured from the real Django app. Gemini is faked."""
 import json
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import timedelta
+from threading import Event
 
 import httpx
 import pytest
@@ -17,6 +20,7 @@ from app.features.chat.models import ChatMessage, ChatSession
 from app.features.retrieval.service import Passage
 
 ASK = "/api/chat/ask/"
+STREAM = "/api/chat/ask/stream/"
 CREATE = "/api/chat/sessions/create/"
 SESSIONS = "/api/chat/sessions/"
 NO_SESSION = {"error": "Chat session not found"}
@@ -37,6 +41,12 @@ class FakeGemini:
         if callable(self.reply):
             return self.reply()
         return self.reply
+
+    def generate_content_stream(self, model, contents, config):
+        """reply is a list of pieces here; a callable piece runs when its turn comes."""
+        self.prompts.append(contents)
+        for piece in self.reply:
+            yield piece() if callable(piece) else piece
 
 
 def reply(text=None, finish="STOP", blocked=None):
@@ -359,7 +369,104 @@ def test_login_is_required(api):
         ("GET", SESSIONS),
         ("POST", CREATE),
         ("POST", ASK),
+        ("POST", STREAM),
         ("GET", "/api/chat/history/1/"),
         ("DELETE", f"{SESSIONS}1/"),
     ):
         assert api.request(method, url, json={}).status_code == 401
+
+
+# --- Streaming ---
+
+
+@pytest.fixture
+def stream(api, db, session_id, monkeypatch):
+    """Asks, and returns the status and the events. The writer thread uses the test's session."""
+    monkeypatch.setattr(service, "SessionLocal", lambda: nullcontext(db))
+
+    def ask_stream(question="Why?"):
+        response = api.post(STREAM, json={"session_id": session_id, "question": question})
+        if response.status_code != 200:
+            return response.status_code, response.json()
+        assert response.headers["content-type"].startswith("text/event-stream")
+        lines = response.text.removesuffix("\n\n").split("\n\n")
+        return 200, [json.loads(line.removeprefix("data: ")) for line in lines]
+
+    return ask_stream
+
+
+def test_stream_sends_pieces_and_saves_the_whole_answer(
+    api, db, user, session_id, gemini, stream
+):
+    gemini.reply = [reply("Because\n\n", None), reply("it é", None), reply(finish="STOP")]
+    events = [{"text": "Because\n\n"}, {"text": "it é"}, {"done": True}]
+    assert stream() == (200, events)
+    saved = [(message["role"], message["content"]) for message in history(api, session_id)]
+    assert saved == [("USER", "Why?"), ("AI", "Because\n\nit é")]
+    assert api.get(SESSIONS).json()[0]["title"] == "Why?"
+    assert questions_today(db, user) == 1
+
+
+def test_stream_checks_come_before_the_stream(db, user, book, gemini, stream):
+    assert stream(" ") == (400, {"error": "question is required"})
+    book.status = "PROCESSING"
+    db.commit()
+    assert stream() == (409, {"error": "This book is not ready to chat yet."})
+    user.questions_today = MAX_QUESTIONS_PER_DAY
+    user.last_reset_date = utc_today()
+    db.commit()
+    assert stream() == (403, {"error": "Daily question limit reached"})
+    assert gemini.prompts == []
+
+
+@pytest.mark.parametrize(
+    ("pieces", "error"),
+    [
+        ([raise_timeout], TRY_AGAIN),
+        ([reply("Half", None), raise_timeout], TRY_AGAIN),
+        ([reply("Half", None)], TRY_AGAIN),  # the connection to Gemini broke
+        ([reply(blocked="PROHIBITED_CONTENT")], REFUSED),
+        ([reply("Half", None), reply(finish="SAFETY")], REFUSED),
+        ([reply(" ")], EMPTY),
+        ([], EMPTY),
+    ],
+)
+def test_a_failed_stream_is_neither_saved_nor_counted(
+    api, db, user, session_id, gemini, stream, pieces, error
+):
+    gemini.reply = pieces
+    status, events = stream()
+    assert (status, events[-1]) == (200, error)
+    assert {"done": True} not in events
+    assert history(api, session_id) == []
+    assert questions_today(db, user) == 0
+
+
+def test_stream_crash_hides_the_details(db, user, stream, gemini, monkeypatch, caplog):
+    def broken(*args):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(service, "save_exchange", broken)
+    gemini.reply = [reply("ok")]
+    assert stream()[1][-1] == {"error": "Something went wrong. Please try again."}
+    assert "secret detail" in caplog.text
+    assert questions_today(db, user) == 0
+
+
+def test_answer_is_saved_if_the_reader_leaves(api, db, user, session_id, gemini, monkeypatch):
+    monkeypatch.setattr(service, "SessionLocal", lambda: nullcontext(db))
+    reader_left = Event()
+
+    def second_half():
+        assert reader_left.wait(5)
+        return reply("cause.")
+
+    gemini.reply = [reply("Be", None), second_half]
+    with ThreadPoolExecutor() as writers:  # leaving "with" waits for the writer
+        monkeypatch.setattr(service, "writers", writers)
+        pieces = service.ask_stream(db, user.id, session_id, "Why?")
+        assert next(pieces) == "Be"
+        pieces.close()
+        reader_left.set()
+    assert history(api, session_id)[1]["content"] == "Because."
+    assert questions_today(db, user) == 1

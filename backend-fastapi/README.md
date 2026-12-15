@@ -11,6 +11,8 @@ Replaces `backend/` (Django) at cutover. Same URLs and JSON, so the frontend doe
 
 Uploads answer at once. `app/features/books/worker.py` then processes one book at a time in the same process; `stage` and `error` on the book tell the frontend how it goes. A restart marks unfinished books as failed.
 
+`POST /api/chat/ask/stream/` sends an answer while Gemini writes it, as Server-Sent Events: `{"text": "..."}` pieces, then `{"done": true}` or `{"error": "..."}`. `POST /api/chat/ask/` still sends it in one go.
+
 To support a new file format, add one file to `app/features/ingestion/extractors/`.
 
 ## Set up (PowerShell, from this folder)
