@@ -1,0 +1,28 @@
+# Bookies: Bugs and Technical Issues Log
+
+Real problems found in Bookies, what caused them and how they were fixed. Each entry is short, so it can be retold in an interview or a LinkedIn post.
+
+**Honesty rule:** an entry only says **Fixed** when the fix is merged *and* measured. Until then it says **Found, fix planned (Phase X)**. In an interview, say "I found it and fixed it in the migration" only once the status here is Fixed.
+
+| # | Issue | Type | Status |
+|---|---|---|---|
+| 001 | [Every question downloaded about 75 MB (retrieval over-fetch)](001-retrieval-over-fetch.md) | Performance / database | Found and measured; fix planned (Phase 5) |
+| 002 | [A benchmark paused the production database](002-benchmark-paused-production-db.md) | Incident / cloud cost | Resolved (process change) |
+| 003 | [Uploads made one database INSERT per row](003-one-insert-per-row.md) | Performance / database | Found and measured; fix planned (Phase 4) |
+| 004 | [The "daily" question limit never resets](004-daily-limit-never-resets.md) | Logic bug | Found; fix planned (Phase 7) |
+| 005 | [Parallel requests can get past the question limit](005-question-limit-race-condition.md) | Concurrency | Found; fix planned (Phase 7) |
+| 006 | [Most of each chunk was never embedded](006-chunks-cut-by-token-limit.md) | RAG quality | Found; fix planned (Phase 7) |
+| 007 | [Windows blocked the local pgvector install](007-windows-blocked-pgvector.md) | Dev environment | Resolved (Docker) |
+
+## Template for new entries
+
+```
+# NNN. Title
+**Status:** ... | **Found:** date | **Fixed:** commit / phase
+## Symptom       what you saw, with a number if possible
+## Root cause    the actual reason, with the old code
+## Fix           the new code or decision
+## Result        before → after numbers
+## Concept       the interview concept, in one line
+## How I'd say it   2–3 sentences: problem → cause → fix → result
+```
