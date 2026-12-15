@@ -14,6 +14,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 006 | [Most of each chunk was never embedded](006-chunks-cut-by-token-limit.md) | RAG quality | Found; fix planned (Phase 7) |
 | 007 | [Windows blocked the local pgvector install](007-windows-blocked-pgvector.md) | Dev environment | Resolved (Docker) |
 | 008 | [Windows blocked two Python database packages](008-windows-blocked-python-packages.md) | Dev environment | Resolved (Phase 1) |
+| 009 | [Two auth requests crashed with a 500](009-auth-crashes.md) | Validation / API | Fixed in FastAPI (Phase 3), not merged yet |
 
 ## Template for new entries
 
