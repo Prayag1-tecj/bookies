@@ -3,11 +3,12 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import timedelta
+from itertools import count
 from threading import Event
 
 import httpx
 import pytest
-from google.genai import types
+from google.genai import errors, types
 from sqlalchemy import delete, func, select
 
 from app.core.limits import MAX_QUESTIONS_PER_DAY
@@ -319,6 +320,54 @@ def test_no_answer_is_neither_saved_nor_counted(
     assert questions_today(db, user) == 0
 
 
+@pytest.fixture
+def clock(monkeypatch):
+    """Time passes only while waiting, so the retry tests are instant. Returns the pauses."""
+    pauses = []
+    monkeypatch.setattr(llm.time, "monotonic", lambda: sum(pauses))
+    monkeypatch.setattr(llm.time, "sleep", pauses.append)
+    return pauses
+
+
+def overloaded_times(times, answer=None):
+    """Fails that many times as Gemini does when it is busy, then answers."""
+    calls = count()
+
+    def result():
+        if next(calls) < times:
+            raise errors.ServerError(503, {"error": {"code": 503, "status": "UNAVAILABLE"}})
+        return answer or reply("Because.")
+
+    return result
+
+
+def test_an_overloaded_gemini_is_asked_again(api, db, user, session_id, gemini, clock):
+    gemini.reply = overloaded_times(2)
+    assert ask(api, session_id) == (200, {"answer": "Because."})
+    assert clock == [1, 2]
+    assert questions_today(db, user) == 1
+
+
+def test_retries_stop_before_the_reader_gives_up(api, db, user, session_id, gemini, clock):
+    gemini.reply = overloaded_times(100)
+    assert ask(api, session_id) == (503, TRY_AGAIN)
+    assert clock == [1, 2, 4]
+    assert questions_today(db, user) == 0
+
+
+def test_other_failures_are_not_retried(api, session_id, gemini, clock):
+    gemini.reply = raise_timeout
+    assert ask(api, session_id) == (503, TRY_AGAIN)
+    assert len(gemini.prompts) == 1
+
+
+def test_all_attempts_share_one_timeout(monkeypatch):
+    monkeypatch.setattr(llm.time, "monotonic", lambda: 107)
+    options = llm.request("Why?", "", start=100)["config"].http_options
+    assert options.timeout == 18_000
+    assert llm.TIMEOUT_S - llm.RETRY_UNTIL_S >= 10
+
+
 def test_a_cut_off_answer_is_kept_and_logged(api, session_id, gemini, caplog):
     gemini.reply = reply("A long ans", finish="MAX_TOKENS")
     assert ask(api, session_id) == (200, {"answer": "A long ans"})
@@ -440,6 +489,19 @@ def test_a_failed_stream_is_neither_saved_nor_counted(
     assert {"done": True} not in events
     assert history(api, session_id) == []
     assert questions_today(db, user) == 0
+
+
+def test_an_overloaded_stream_is_asked_again(db, user, gemini, stream, clock):
+    gemini.reply = [overloaded_times(1, reply("Because."))]
+    assert stream() == (200, [{"text": "Because."}, {"done": True}])
+    assert clock == [1]
+    assert questions_today(db, user) == 1
+
+
+def test_a_stream_that_already_sent_words_is_not_restarted(gemini, stream, clock):
+    gemini.reply = [reply("Half", None), overloaded_times(1)]
+    assert stream() == (200, [{"text": "Half"}, TRY_AGAIN])
+    assert clock == []
 
 
 def test_stream_crash_hides_the_details(db, user, stream, gemini, monkeypatch, caplog):
