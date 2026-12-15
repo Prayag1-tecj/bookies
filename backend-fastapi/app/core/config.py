@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +21,9 @@ class Settings(BaseSettings):
 
     database_url: str
     db_ssl_require: bool = True
+
+    # Signs the login tokens. Changing it logs everyone out.
+    secret_key: str = Field(min_length=32)
 
     # NoDecode: the value is "a,b,c", not the JSON list pydantic-settings expects.
     cors_allowed_origins: Annotated[list[str], NoDecode] = [

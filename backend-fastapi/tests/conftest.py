@@ -5,6 +5,8 @@ from sqlalchemy import create_engine, make_url, text
 
 from app.core.config import Settings
 
+os.environ["SECRET_KEY"] = "test-only-" + "x" * 32
+
 # Tests never touch the database in DATABASE_URL. They get an empty one next to it,
 # "<name>_test", created for each run. Without a DATABASE_URL, database tests skip.
 DEV_URL = make_url(Settings(_env_file=None).database_url) if "DATABASE_URL" in os.environ else None
@@ -26,6 +28,17 @@ def client():
     from app.main import app
 
     return TestClient(app)
+
+
+@pytest.fixture
+def api(client, db):
+    """The client, with requests using the test's own session, so they are undone too."""
+    from app.core.deps import get_db
+    from app.main import app
+
+    app.dependency_overrides[get_db] = lambda: db
+    yield client
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture(scope="session")

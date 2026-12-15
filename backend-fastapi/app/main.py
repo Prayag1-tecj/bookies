@@ -4,8 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import models  # noqa: F401  (registers every table, so foreign keys resolve)
 from app.core.config import get_settings
+from app.core.errors import install_error_handling
+from app.features.auth.router import router as auth_router
 
 app = FastAPI(title="Bookies API")
+
+install_error_handling(app)  # before CORS, so error responses get CORS headers too
 
 # Same methods, headers and cache time as django-cors-headers sends today.
 app.add_middleware(
@@ -22,6 +26,8 @@ app.add_middleware(
     ],
     max_age=86400,
 )
+
+app.include_router(auth_router)
 
 
 @app.head("/api/health/", include_in_schema=False)  # some uptime monitors use HEAD
