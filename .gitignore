@@ -1,5 +1,7 @@
 # Python
 backend/venv/
+backend-fastapi/venv/
+.pytest_cache/
 __pycache__/
 *.py[cod]
 *.pyc
