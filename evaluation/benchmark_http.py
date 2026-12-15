@@ -114,7 +114,14 @@ class Client:
         with open(path, "rb") as handle:
             response, ms = self.call("POST", "/api/books/upload/", files={"file": (path.name, handle)},
                                      data={"title": f"bench-{path.stem}"})
-        return response, ms
+        # FastAPI answers before the book is processed, Django after. Time both until it is ready.
+        start, book = time.perf_counter(), response
+        while book.ok and book.json()["status"] == "PROCESSING":
+            time.sleep(0.1)
+            book, _ = self.call("GET", f"/api/books/{response.json()['id']}/")
+        if book.ok and book.json()["status"] == "FAILED":
+            raise RuntimeError(f"{path.name}: {book.json()['error']}")
+        return response, ms + (time.perf_counter() - start) * 1000
 
 
 def start_server(command, cwd, base_url, timeout_s):

@@ -9,6 +9,8 @@ Replaces `backend/` (Django) at cutover. Same URLs and JSON, so the frontend doe
 - `alembic/versions/`: database migrations
 - `scripts/`: command-line tools: the upload benchmark and the retrieval evaluation (`evaluate_rag.py`)
 
+Uploads answer at once. `app/features/books/worker.py` then processes one book at a time in the same process; `stage` and `error` on the book tell the frontend how it goes. A restart marks unfinished books as failed.
+
 To support a new file format, add one file to `app/features/ingestion/extractors/`.
 
 ## Set up (PowerShell, from this folder)

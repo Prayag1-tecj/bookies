@@ -32,7 +32,7 @@ Averages over 10 cutting offsets ([012](012-eval-noise.md)), 25 labelled questio
 - The real pipeline, one run: the right passage is in what Gemini gets for **0.60 → 0.92** of the questions (TXT).
 - The small-chunk options are too close to each other to rank with 25 questions. Headings did not raise the score; they are there for chapter and page references.
 - **My first idea was wrong:** 32% of the 200-word chunks are still slightly over 256 tokens, so I expected exact token cuts to win. They did not.
-- **The cost:** three times as much text is really embedded, so an upload takes about 5 → 15 s (PDF 5.7 → 15.2 s, local).
+- **The cost:** three times as much text is really embedded, so an upload takes about 5 → 15 s (PDF 5.7 → 15.2 s, local). The user no longer waits for it: books are now processed in the background, and the upload request answers in about 0.15 s.
 
 ## Concept
 - **Context window / truncation:** embedding models have a maximum input length and truncate silently.
