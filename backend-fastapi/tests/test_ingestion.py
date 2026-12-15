@@ -1,12 +1,13 @@
 """File → Markdown → chunks → vectors. None of these tests needs a database."""
 from io import BytesIO
+from itertools import pairwise
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 import pytest
 
 from app.core.config import get_settings
-from app.features.ingestion.chunker import CHUNK_SIZE, split_into_chunks, split_into_words
+from app.features.ingestion.chunker import CHUNK_OVERLAP, CHUNK_SIZE, split_into_chunks
 from app.features.ingestion.embedder import embed
 from app.features.ingestion.extractors.pdf import add_headings
 from app.features.ingestion.extractors.registry import EXTRACTORS
@@ -83,12 +84,39 @@ def test_zip_bomb_is_refused(file_type):
     assert "Unpacks to more than" in str(caught.value.__cause__)
 
 
-def test_chunks_cover_every_word_and_skip_page_markers():
-    numbers = [str(i) for i in range(CHUNK_SIZE + 1)]
-    words = split_into_words("<!-- page 1 -->\n\n" + "\n".join(numbers))
-    assert words == numbers
-    assert split_into_chunks(words) == [" ".join(numbers[:-1]), numbers[-1]]
-    assert split_into_chunks([]) == []
+def test_pdf_code_comments_are_not_headings():
+    assert "\\# install" in convert(sample_files.pdf([["# install", "Text"]]), "PDF")
+
+
+@pytest.mark.parametrize("count", [1, CHUNK_OVERLAP, CHUNK_SIZE, CHUNK_SIZE + 1, 3 * CHUNK_SIZE])
+def test_chunks_overlap_and_cover_every_word(count):
+    numbers = [str(i) for i in range(count)]
+    chunks = [chunk.content.split() for chunk in split_into_chunks("\n".join(numbers))]
+    assert all(len(chunk) <= CHUNK_SIZE for chunk in chunks)
+    assert all(a[-CHUNK_OVERLAP:] == b[:CHUNK_OVERLAP] for a, b in pairwise(chunks))
+    assert chunks[0] + [word for chunk in chunks[1:] for word in chunk[CHUNK_OVERLAP:]] == numbers
+    assert len(chunks) == (1 if count <= CHUNK_SIZE else 2 if count == CHUNK_SIZE + 1 else 4)
+
+
+def test_chunks_keep_their_heading_and_page():
+    markdown = (
+        "<!-- page 1 -->\nPreface\n\n# Part One\n\n## Chapter 1\nstart\n"
+        "<!-- page 2 -->\nend\n## Chapter 2\n```\n# a comment\n```\n# Part Two\nlast"
+    )
+    assert split_into_chunks(markdown) == [
+        ("Preface", None, 1),
+        ("start end", "Part One > Chapter 1", 1),
+        ("``` # a comment ```", "Part One > Chapter 2", 2),
+        ("last", "Part Two", 2),
+    ]
+
+
+def test_headings_without_text_are_not_lost():
+    assert split_into_chunks("# A\n# B\n# C\ntext\n# D") == [
+        ("A B text", "C", None),
+        ("D", "D", None),
+    ]
+    assert split_into_chunks(" \n ") == []
 
 
 @pytest.mark.skipif(

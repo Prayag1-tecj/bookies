@@ -25,7 +25,7 @@ from app.core.db import SessionLocal  # noqa: E402
 from app.features.auth.models import User  # noqa: E402
 from app.features.books import service  # noqa: E402
 from app.features.ingestion import embedder, pipeline  # noqa: E402
-from app.features.ingestion.chunker import CHUNK_SIZE  # noqa: E402
+from app.features.ingestion.chunker import CHUNK_OVERLAP, CHUNK_SIZE  # noqa: E402
 from app.features.ingestion.models import Chunk  # noqa: E402
 
 USERNAME = "bench_ingest"
@@ -74,7 +74,7 @@ def upload_once(db, user, path: Path) -> dict:
     row = {
         "total_ms": total,
         **timings,
-        # What is left after the timed stages: database writes, plus saving the file.
+        # What is left after the timed stages: database writes.
         "db_write_ms": total - sum(timings.values()),
         "file_size_mb": book.file_size_mb,
         "chunks": chunks,
@@ -143,7 +143,7 @@ def main() -> None:
         "python": platform.python_version(),
         "machine": platform.platform(),
         "chunk_size_words": CHUNK_SIZE,
-        "chunk_overlap_words": 0,
+        "chunk_overlap_words": CHUNK_OVERLAP,
         "embedding_model": "all-MiniLM-L6-v2 (fastembed)",
         "model_load_ms": model_load_ms,
         "peak_memory_mb": peak_memory_mb(),

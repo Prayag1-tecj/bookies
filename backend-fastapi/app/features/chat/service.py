@@ -6,6 +6,7 @@ from app.features.auth.service import claim_question, release_question
 from app.features.books.service import get_book
 from app.features.chat import llm
 from app.features.chat.models import ChatMessage, ChatSession
+from app.features.ingestion.chunker import with_heading
 from app.features.retrieval import service as retrieval
 
 DEFAULT_TITLE = "New Chat"  # replaced by the first question
@@ -82,7 +83,7 @@ def ask(db: Session, user_id: int, session_id: int, question: str) -> str:
     db.commit()  # returns the database connection to the pool while Gemini writes
 
     try:
-        context = "\n\n".join(passage.content for passage in passages)
+        context = "\n\n".join(with_heading(p.heading, p.content) for p in passages)
         answer = llm.generate_answer(question, context)
         save_exchange(db, session_id, question, answer)
     except Exception:

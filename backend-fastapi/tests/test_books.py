@@ -109,16 +109,18 @@ def test_text_and_chunks_are_saved_in_few_statements(api, db, user):
     connection = db.connection()
     event.listen(connection, "before_cursor_execute", record)
     try:
-        book_id = upload(api, data=b"word " * 1001).json()["id"]
+        book_id = upload(api, data=b"# Ch 1\n" + b"word " * 1000).json()["id"]
     finally:
         event.remove(connection, "before_cursor_execute", record)
 
     assert len(statements) == 1
     document = db.get(Document, book_id)
-    assert (document.word_count, document.extraction_status) == (1001, "COMPLETED")
+    assert (document.word_count, document.extraction_status) == (1003, "COMPLETED")
     assert document.processed_at is not None
     chunks = db.scalars(select(Chunk).where(Chunk.book_id == book_id).order_by(Chunk.chunk_index))
-    assert [(c.chunk_index, c.word_count) for c in chunks] == [(0, 500), (1, 500), (2, 1)]
+    assert [(c.chunk_index, c.word_count, c.heading) for c in chunks] == [
+        (i, 200, "Ch 1") for i in range(6)
+    ]
 
 
 @pytest.mark.parametrize(

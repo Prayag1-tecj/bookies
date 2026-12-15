@@ -28,7 +28,9 @@ def page_text(pdf: pypdfium2.PdfDocument, index: int) -> str:
     textpage.close()
     page.close()
     # PDFium marks a hyphen at the end of a line with one of two special characters.
-    return text.replace("\r\n", "\n").replace("\x02", "-").replace("￾", "-")
+    text = text.replace("\r\n", "\n").replace("\x02", "-").replace("￾", "-")
+    # Only bookmarks are headings. A line of code such as "# install" is not.
+    return re.sub(r"^(?=#{1,6} )", r"\\", text, flags=re.M)
 
 
 def read_outline(pdf: pypdfium2.PdfDocument) -> dict[int, list[tuple[int, str]]]:

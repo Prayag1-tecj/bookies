@@ -34,16 +34,15 @@ def ingest(db: Session, book: Book, file: BinaryIO) -> None:
     db.commit()  # returns the database connection to the pool during the slow part
 
     markdown = extract_markdown(file, file_type)
-    words = split_into_words(markdown)
-    if not words:
+    chunks = split_into_chunks(markdown)
+    if not chunks:
         raise UnreadableFile
-    chunks = split_into_chunks(words)
-    vectors = embed(chunks)
+    vectors = embed([chunk.text for chunk in chunks])
 
     document = Document(
         book_id=book_id,
         markdown=markdown,
-        word_count=len(words),
+        word_count=len(split_into_words(markdown)),
         extraction_status="COMPLETED",
         processed_at=func.now(),
     )
@@ -55,11 +54,13 @@ def ingest(db: Session, book: Book, file: BinaryIO) -> None:
             {
                 "book_id": book_id,
                 "chunk_index": index,
-                "content": content,
-                "word_count": len(content.split()),
+                "content": chunk.content,
+                "heading": chunk.heading,
+                "page": chunk.page,
+                "word_count": len(chunk.content.split()),
                 "embedding": vector,
             }
-            for index, (content, vector) in enumerate(zip(chunks, vectors, strict=True))
+            for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
         ],
     )
     book.status = "READY"

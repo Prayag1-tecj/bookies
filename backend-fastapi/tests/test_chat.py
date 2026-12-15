@@ -61,7 +61,7 @@ def searches(monkeypatch):
 
     def search(db, book_id, question):
         calls.append((book_id, question))
-        return [Passage(4, "first {passage}", 0.9), Passage(2, "second", 0.8)]
+        return [Passage(4, "Ch 1", "first {passage}", 0.9), Passage(2, None, "second", 0.8)]
 
     monkeypatch.setattr(service.retrieval, "search", search)
     return calls
@@ -195,7 +195,7 @@ def test_ask_saves_the_exchange(api, db, user, book, session_id, gemini, searche
 
     assert searches == [(book.id, question.strip())]
     [prompt] = gemini.prompts
-    assert "first {passage}\n\nsecond" in prompt
+    assert "Ch 1\nfirst {passage}\n\nsecond" in prompt
     assert question.strip() in prompt
 
     gemini.reply = reply("Second answer.")

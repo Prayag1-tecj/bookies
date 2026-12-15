@@ -40,6 +40,8 @@ class Chunk(Base):
     book_id: Mapped[int] = mapped_column(ForeignKey("documents.book_id", ondelete="CASCADE"))
     chunk_index: Mapped[int]
     content: Mapped[str] = mapped_column(Text)
+    heading: Mapped[str | None] = mapped_column(Text)  # with its parents: "Part One > Chapter 3"
+    page: Mapped[int | None]  # where the chunk starts; only PDFs have pages
     word_count: Mapped[int]
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

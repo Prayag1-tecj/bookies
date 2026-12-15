@@ -8,6 +8,7 @@ from app.features.auth.models import User
 from app.features.books.models import Book
 from app.features.ingestion.models import EMBEDDING_DIMENSIONS, Chunk, Document
 from app.features.retrieval import service
+from app.features.retrieval.service import TOP_K
 
 
 def unit(vector):
@@ -45,11 +46,11 @@ def add_book(db, user, vectors):
 
 
 def test_matches_django_ranking(db, user, question):
-    """Same top 5, order and scores as comparing every vector in Python, as Django did."""
+    """Same passages, order and scores as comparing every vector in Python, as Django did."""
     vectors = np.random.default_rng(2).normal(size=(60, EMBEDDING_DIMENSIONS))
     book = add_book(db, user, vectors)
     scores = [float(unit(vector) @ question) for vector in vectors]
-    expected = sorted(range(60), key=lambda i: scores[i], reverse=True)[:5]
+    expected = sorted(range(60), key=lambda i: scores[i], reverse=True)[:TOP_K]
 
     found = service.search(db, book.id, "Why?")
 
@@ -60,13 +61,13 @@ def test_matches_django_ranking(db, user, question):
 
 def test_other_books_never_crowd_out_results(db, user, question):
     """Closer passages in many other books must not shrink this book's result."""
-    book = add_book(db, user, [-question] * 7)
+    book = add_book(db, user, [-question] * (TOP_K + 2))
     for _ in range(3):
         add_book(db, user, [question] * 50)
 
     found = service.search(db, book.id, "Why?")
 
-    assert len(found) == 5
+    assert len(found) == TOP_K
     assert all(passage.similarity == pytest.approx(-1, abs=1e-5) for passage in found)
 
 
@@ -79,7 +80,7 @@ def test_top_k_and_short_or_unknown_books(db, user, question):
 
 def test_one_query_that_leaves_the_book_text_alone(db, user, question):
     """Django joined the whole book's text to every chunk: 75 MB per question (bug-fixes/001)."""
-    book = add_book(db, user, [question] * 10)
+    book = add_book(db, user, [question] * (TOP_K + 5))
     book_id = book.id
     statements = []
 
