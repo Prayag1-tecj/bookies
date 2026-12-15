@@ -11,6 +11,7 @@ interface MessageResponse {
 
 interface AnswerEvent {
   text?: string
+  restart?: true
   error?: string
   done?: true
 }
@@ -37,12 +38,14 @@ export async function fetchMessages(sessionId: string): Promise<Message[]> {
   return data.map((msg, i) => transformMessage(msg, sessionId, i))
 }
 
-// Calls onText with each piece of the answer as it is written. Resolves when the answer is
+// Calls onText with each piece of the answer as it is written. If the AI breaks off and writes
+// a new answer, onRestart says that the next piece replaces the text so far. Resolves when the answer is
 // complete and saved. Aborting only stops the reading: the server still saves the answer.
 export async function streamAnswer(
   sessionId: string,
   question: string,
   onText: (text: string) => void,
+  onRestart: () => void,
   signal: AbortSignal
 ): Promise<void> {
   const stream = await openAnswerStream(sessionId, question, signal)
@@ -60,6 +63,7 @@ export async function streamAnswer(
       const event: AnswerEvent = JSON.parse(line.replace('data: ', ''))
       if (event.error) throw new ServerError(event.error)
       if (event.done) return
+      if (event.restart) onRestart()
       if (event.text) onText(event.text)
     }
   }

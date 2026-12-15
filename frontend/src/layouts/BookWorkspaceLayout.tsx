@@ -169,13 +169,18 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
       setMessages((prev) => [...prev.filter((m) => m.id !== answerId), answerMsg])
     }
 
+    // The half answer stays visible until the first piece of the new one replaces it
+    const startOver = () => {
+      answer = ''
+    }
+
     const reading = new AbortController()
     answerReading.current = reading
     setMessages((prev) => [...prev, tempUserMsg])
     setIsTyping(true)
 
     try {
-      await streamAnswer(activeSessionId, text, showText, reading.signal)
+      await streamAnswer(activeSessionId, text, showText, startOver, reading.signal)
 
       setMessages((prev) => prev.map((m) => (m.id === answerId ? { ...m, status: 'sent' } : m)))
       // Backend auto-renames "New Chat" sessions to the first question
