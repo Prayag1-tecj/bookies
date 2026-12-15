@@ -19,6 +19,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 011 | [Reading a PDF took longer than embedding it](011-slow-pdf-extraction.md) | Performance | Fixed in FastAPI (Phase 4), not merged yet |
 | 012 | [One evaluation run was too noisy to compare options](012-eval-noise.md) | Evaluation method | Found; new method used since Phase 4 |
 | 013 | [The planned vector index would have lost results](013-vector-index-loses-results.md) | Database / RAG quality | Avoided (Phase 5) |
+| 014 | [Refused and empty AI answers were not handled](014-blocked-and-empty-answers.md) | Error handling / LLM | Fixed in FastAPI (Phase 6), not merged yet |
 
 ## Template for new entries
 
