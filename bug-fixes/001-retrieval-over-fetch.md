@@ -46,7 +46,7 @@ Same book, 30 questions, machine and local database (medians):
 | Passage text and book text loaded | ~75 MB | **~15 KB** |
 | Hit Rate@5 / MRR@5 | 0.60 / 0.36 | 0.60 / 0.36 |
 
-All 30 questions return the same 5 passages in the same order. Not measured yet: the cloud database (6.1 s before) and the server's peak memory (~1.9 GB before).
+All 30 questions return the same 5 passages in the same order. The server's peak memory fell from 1,884 MB to 374 MB in the full benchmark (Phase 8.5), where the later, smaller chunks put retrieval at about 15 ms. Not measured yet: the cloud database (6.1 s before).
 
 ## Concept
 - **ORM over-fetching / N+1:** an ORM can quietly load far more data than you use. Check the SQL it generates.

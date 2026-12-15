@@ -108,6 +108,21 @@ VITE_API_BASE_URL=http://localhost:8000
 -   Ownership-based authorization
 -   Production deployment
 
+## Results: Django → FastAPI + pgvector
+
+The backend is being moved to FastAPI with vector search inside PostgreSQL. It is **not live yet**; the demo still runs on Django. Measured with the same book, questions and laptop, on a local database:
+
+| | Django | FastAPI + pgvector |
+|---|---:|---:|
+| Finding the relevant passages (median) | 750 ms | **15 ms** |
+| Right passage found (25 labelled questions, same amount of text) | 60 % | **92 %** |
+| Server peak memory | 1,884 MB | **374 MB** |
+| PDF upload until ready | 22.4 s | **15.7 s** |
+| EPUB, DOCX and TXT upload until ready | **9–10 s** | 14–15 s |
+| First words of an answer (median) | no streaming | **1.4 s** |
+
+The slower uploads are a deliberate trade: smaller chunks find the right passage more often, but take longer to embed. [Full results, method and limits](debugging-and-improvements/003-django-vs-fastapi-results.md).
+
 ## Roadmap
 
 ### Completed
