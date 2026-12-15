@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # Signs the login tokens. Changing it logs everyone out.
     secret_key: str = Field(min_length=32)
 
+    media_dir: Path = BASE_DIR / "media"  # uploaded files
+    # The embedding model (87 MB) is downloaded here on first use.
+    embedding_cache_dir: Path = BASE_DIR / "embedding-model"
+
     # NoDecode: the value is "a,b,c", not the JSON list pydantic-settings expects.
     cors_allowed_origins: Annotated[list[str], NoDecode] = [
         "http://localhost:5173",
