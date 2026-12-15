@@ -17,7 +17,7 @@
 4. **We push to GitHub after every real step.** Each step is a small commit, pushed straight away, with a clear message.
 5. **We measure before and after.** The `evaluate_rag` harness and the 29-second baseline from `debugging-and-improvements/001` let us prove the speed-up.
 
-6. **Never block the event loop.** Endpoints that touch the database, run embeddings or call Gemini synchronously are written as plain `def`, not `async def`. FastAPI runs `def` endpoints in a thread pool, so one slow call can't freeze the whole server. We only use `async def` where everything inside is truly async (the streaming endpoint in Phase 7).
+6. **Never block the event loop.** Endpoints that touch the database, run embeddings or call Gemini synchronously are written as plain `def`, not `async def`. FastAPI runs `def` endpoints in a thread pool, so one slow call can't freeze the whole server. We only use `async def` where everything inside is truly async.
 
 ## Decisions made
 
@@ -240,7 +240,7 @@ One small commit each, measured where that makes sense:
    - Re-embed the existing books, then rerun the Hit Rate and MRR evals. Compare averages over several chunk offsets, not single runs (`bug-fixes/012`).
 2. **Daily limit reset** (done)**:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used. (Today the "daily" limit never resets, so it is really 50 questions per account, ever.) Make the check and the increment one atomic SQL `UPDATE ... WHERE questions_today < 50`, run before Gemini, so two questions sent at the same moment can't get past the limit. If the answer then fails, give the question back (decrement), so a failed answer still doesn't count.
 3. **Stop storing uploaded files** (done; `file` in the upload response is now an empty string)**:** extract the text from a temporary file, then discard the file. Render's free disk is wiped on every restart anyway, and the text is already safe in Postgres.
-4. *(Recommended, small frontend change)* **Streaming answers:** a new `POST /api/chat/ask/stream/` endpoint using Server-Sent Events. Gemini's words appear as they are generated instead of after the full wait. The old `/ask/` endpoint stays, and the full answer is still saved to the database when the stream ends. This is free and already on the README roadmap.
+4. **Streaming answers** (done, with one change: the answer is written in its own thread, so it is saved and counted even if the reader leaves)**:** a new `POST /api/chat/ask/stream/` endpoint using Server-Sent Events. Gemini's words appear as they are generated instead of after the full wait. The old `/ask/` endpoint stays, and the full answer is still saved to the database when the stream ends. This is free and already on the README roadmap.
 5. **Background processing with a progress screen** (done, with three changes: our own one-at-a-time worker instead of FastAPI's background tasks; the stage is a separate field, so `status` keeps its old values; no `CHUNKING` stage, because it takes 0.03 s)**:**
    - The upload returns immediately with status `PROCESSING`.
    - Ingestion runs in a FastAPI background task, which is free and needs no extra service.

@@ -20,6 +20,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 012 | [One evaluation run was too noisy to compare options](012-eval-noise.md) | Evaluation method | Found; new method used since Phase 4 |
 | 013 | [The planned vector index would have lost results](013-vector-index-loses-results.md) | Database / RAG quality | Avoided (Phase 5) |
 | 014 | [Refused and empty AI answers were not handled](014-blocked-and-empty-answers.md) | Error handling / LLM | Fixed in FastAPI (Phase 6), not merged yet |
+| 015 | [A late answer appeared in the wrong chat](015-answer-in-the-wrong-chat.md) | Frontend / async | Fixed in the frontend (Phase 7), not merged yet |
 
 ## Template for new entries
 
