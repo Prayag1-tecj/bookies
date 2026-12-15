@@ -13,6 +13,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 005 | [Parallel requests can get past the question limit](005-question-limit-race-condition.md) | Concurrency | Found; fix planned (Phase 7) |
 | 006 | [Most of each chunk was never embedded](006-chunks-cut-by-token-limit.md) | RAG quality | Found; fix planned (Phase 7) |
 | 007 | [Windows blocked the local pgvector install](007-windows-blocked-pgvector.md) | Dev environment | Resolved (Docker) |
+| 008 | [Windows blocked two Python database packages](008-windows-blocked-python-packages.md) | Dev environment | Resolved (Phase 1) |
 
 ## Template for new entries
 

@@ -17,7 +17,7 @@ Work happens on branch `migrate/fastapi`. Never commit to `main`, because it dep
 
 ## Layout
 - `backend/`: current Django app (`apps/users|books|chat|rag`, `config/`). Python venv: `backend/venv`.
-- `backend-fastapi/` (to be created): vertical slices `app/features/{auth,books,ingestion,retrieval,chat}`, plus `app/core/`.
+- `backend-fastapi/`: the new app. Vertical slices `app/features/{auth,books,ingestion,retrieval,chat}` (added phase by phase), plus `app/core/`. Own venv: `backend-fastapi/venv`; setup, run and test commands are in its `README.md`.
 - `evaluation/`: benchmarks (`benchmark_http.py`, `with_env.py`, `make_fixtures.py`). The private question set and results are git-ignored.
 - `docker-compose.dev.yml`: dev database, Postgres 17 + pgvector 0.8.7 on `127.0.0.1:5433`.
 
