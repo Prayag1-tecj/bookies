@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     # Signs the login tokens. Changing it logs everyone out.
     secret_key: str = Field(min_length=32)
 
+    # Without it the app runs, but questions get a 503.
+    gemini_api_key: str | None = None
+
     media_dir: Path = BASE_DIR / "media"  # uploaded files
     # The embedding model (87 MB) is downloaded here on first use.
     embedding_cache_dir: Path = BASE_DIR / "embedding-model"

@@ -23,7 +23,7 @@ On Linux (Render, CI), a plain `pip install -r requirements.txt` gets the faster
 ## Database
 FastAPI has its own database, `bookies_api`, on the same Docker server as Django's `bookies_dev`. One-time setup:
 1. Create it: `docker exec bookies-dev-db createdb -U bookies bookies_api`
-2. Create `backend-fastapi/.env.dev` (git-ignored) with `DATABASE_URL` and `DB_SSL_REQUIRE` copied from `backend/.env.dev`, but with the database name `bookies_api`. Add a `SECRET_KEY` too (`.env.example` shows how to make one).
+2. Create `backend-fastapi/.env.dev` (git-ignored) with `DATABASE_URL` and `DB_SSL_REQUIRE` copied from `backend/.env.dev`, but with the database name `bookies_api`. Add a `SECRET_KEY` too (`.env.example` shows how to make one), and a `GEMINI_API_KEY` to get answers in the chat.
 
 Apply the migrations:
 ```powershell
