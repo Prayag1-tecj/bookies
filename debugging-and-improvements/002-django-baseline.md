@@ -12,7 +12,7 @@ Before changing anything, measure the current Django app, so that every improvem
 
 | Item | Value |
 |---|---|
-| Code | Django backend, git commit `064ea5a` (branch `migrate/fastapi`) |
+| Code | Django backend, git commit `e0e1017` (branch `migrate/fastapi`) |
 | Database | Local Docker: PostgreSQL 17.12 + pgvector 0.8.7 (no network hop) |
 | Machine | Windows 11 laptop, Python 3.14.5 |
 | Book | 78k-word test book, 156 chunks, uploaded as PDF, EPUB, DOCX and TXT (same text) |
