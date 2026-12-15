@@ -24,6 +24,10 @@ def session_not_found() -> ApiError:
     return ApiError(404, {"error": "Chat session not found"})
 
 
+def limit_reached() -> ApiError:
+    return ApiError(403, {"error": "Daily question limit reached"})
+
+
 def required_int(value: Any, name: str) -> int:
     """Accepts what Python's int() accepts, "12" included, as Django does."""
     if value is None or value == "":
@@ -75,8 +79,8 @@ def history(session_id: int, user: CurrentUser, db: DbSession) -> list[ChatMessa
 # Plain def: waiting for Gemini takes seconds, so it must run in the thread pool.
 @router.post("/ask/")
 def ask(body: AskRequest, user: CurrentUser, db: DbSession) -> AskResponse:
-    if user.questions_today >= MAX_QUESTIONS_PER_DAY:
-        raise ApiError(403, {"error": "Daily question limit reached"})
+    if user.questions_used_today >= MAX_QUESTIONS_PER_DAY:
+        raise limit_reached()
     session_id = required_int(body.session_id, "session_id")
     question = clean_text(body.question)
     if not question:
@@ -85,6 +89,8 @@ def ask(body: AskRequest, user: CurrentUser, db: DbSession) -> AskResponse:
         answer = service.ask(db, user.id, session_id, question)
     except service.SessionNotFound:
         raise session_not_found() from None
+    except service.LimitReached:  # another question took the last one since the check above
+        raise limit_reached() from None
     except llm.AnswerRefused as error:
         raise ApiError(422, {"error": str(error)}) from None
     except llm.AnswerFailed as error:

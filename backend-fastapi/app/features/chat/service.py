@@ -2,7 +2,7 @@
 from sqlalchemy import case, delete, select, update
 from sqlalchemy.orm import Session
 
-from app.features.auth.service import count_question
+from app.features.auth.service import claim_question, release_question
 from app.features.books.service import get_book
 from app.features.chat import llm
 from app.features.chat.models import ChatMessage, ChatSession
@@ -12,6 +12,10 @@ DEFAULT_TITLE = "New Chat"  # replaced by the first question
 
 
 class SessionNotFound(Exception):
+    pass
+
+
+class LimitReached(Exception):
     pass
 
 
@@ -65,19 +69,31 @@ def get_messages(db: Session, user_id: int, session_id: int) -> list[ChatMessage
 
 
 def ask(db: Session, user_id: int, session_id: int, question: str) -> str:
-    """Only an answered question is saved and counted."""
+    """Only an answered question is saved and counted.
+
+    It is counted before Gemini starts, so that parallel questions cannot pass the limit,
+    and given back if no answer comes out of it.
+    """
     session = get_session(db, user_id, session_id)
     passages = retrieval.search(db, session.book_id, question)
+    day = claim_question(db, user_id)
+    if day is None:
+        raise LimitReached
     db.commit()  # returns the database connection to the pool while Gemini writes
 
-    context = "\n\n".join(passage.content for passage in passages)
-    answer = llm.generate_answer(question, context)
-
-    save_exchange(db, user_id, session_id, question, answer)
+    try:
+        context = "\n\n".join(passage.content for passage in passages)
+        answer = llm.generate_answer(question, context)
+        save_exchange(db, session_id, question, answer)
+    except Exception:
+        db.rollback()
+        release_question(db, user_id, day)
+        db.commit()
+        raise
     return answer
 
 
-def save_exchange(db: Session, user_id: int, session_id: int, question: str, answer: str) -> None:
+def save_exchange(db: Session, session_id: int, question: str, answer: str) -> None:
     # The UPDATE also locks the row, so the session cannot disappear before the messages are in.
     title = case((ChatSession.title == DEFAULT_TITLE, question[:100]), else_=ChatSession.title)
     result = db.execute(update(ChatSession).where(ChatSession.id == session_id).values(title=title))
@@ -89,5 +105,4 @@ def save_exchange(db: Session, user_id: int, session_id: int, question: str, ans
             ChatMessage(session_id=session_id, role="AI", content=answer),
         ]
     )
-    count_question(db, user_id)
     db.commit()

@@ -1,11 +1,13 @@
 """Account logic, without any HTTP. The router turns these results into responses."""
-from sqlalchemy import func, select, update
+from datetime import date
+
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.limits import MAX_BOOKS_PER_USER
+from app.core.limits import MAX_BOOKS_PER_USER, MAX_QUESTIONS_PER_DAY
 from app.core.security import hash_password, verify_password
-from app.features.auth.models import User
+from app.features.auth.models import User, utc_today
 
 
 class UsernameTaken(Exception):
@@ -57,8 +59,35 @@ def release_book_slot(db: Session, user_id: int, size_mb: float) -> None:
     )
 
 
-def count_question(db: Session, user_id: int) -> None:
-    """Count one answered question. The caller commits."""
+def claim_question(db: Session, user_id: int) -> date | None:
+    """Count one more question today, unless the user is at the limit. The caller commits.
+
+    Returns the day it was counted on, or None at the limit. The reset, the check and the
+    increment are one statement, so parallel questions cannot pass the limit.
+    """
+    today = utc_today()
+    same_day = User.last_reset_date == today
+    return db.scalar(
+        update(User)
+        .where(
+            User.id == user_id,
+            or_(
+                User.last_reset_date.is_distinct_from(today),
+                User.questions_today < MAX_QUESTIONS_PER_DAY,
+            ),
+        )
+        .values(
+            questions_today=case((same_day, User.questions_today + 1), else_=1),
+            last_reset_date=today,
+        )
+        .returning(User.last_reset_date)
+    )
+
+
+def release_question(db: Session, user_id: int, day: date) -> None:
+    """Undo claim_question. The caller commits. After midnight there is nothing to give back."""
     db.execute(
-        update(User).where(User.id == user_id).values(questions_today=User.questions_today + 1)
+        update(User)
+        .where(User.id == user_id, User.last_reset_date == day)
+        .values(questions_today=func.greatest(User.questions_today - 1, 0))
     )

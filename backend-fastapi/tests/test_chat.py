@@ -1,5 +1,6 @@
 """Chat endpoints. Expected bodies were captured from the real Django app. Gemini is faked."""
 import json
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -8,7 +9,8 @@ from sqlalchemy import delete, func, select
 
 from app.core.limits import MAX_QUESTIONS_PER_DAY
 from app.core.security import create_token
-from app.features.auth.models import User
+from app.features.auth.models import User, utc_today
+from app.features.auth.service import claim_question, release_question
 from app.features.books.models import Book
 from app.features.chat import llm, service
 from app.features.chat.models import ChatMessage, ChatSession
@@ -224,11 +226,47 @@ def test_question_is_required(api, session_id, question, gemini):
 
 def test_daily_limit(api, db, user, session_id, gemini):
     user.questions_today = MAX_QUESTIONS_PER_DAY - 1
+    user.last_reset_date = utc_today()
     db.commit()
     assert ask(api, session_id)[0] == 200
     assert ask(api, session_id) == (403, {"error": "Daily question limit reached"})
     assert api.post(ASK, json={}).status_code == 403  # checked before the body
     assert len(gemini.prompts) == 1
+
+
+def test_the_limit_resets_the_next_day(api, db, user, session_id):
+    user.questions_today = MAX_QUESTIONS_PER_DAY
+    user.last_reset_date = utc_today() - timedelta(days=1)
+    db.commit()
+    profile = "/api/auth/profile/"
+    assert api.get(profile).json()["questions_today"] == 0
+    assert ask(api, session_id)[0] == 200
+    assert api.get(profile).json()["questions_today"] == 1
+    db.refresh(user)
+    assert user.last_reset_date == utc_today()
+
+
+def test_a_parallel_question_cannot_pass_the_limit(
+    api, db, user, session_id, gemini, monkeypatch
+):
+    user.questions_today = MAX_QUESTIONS_PER_DAY - 1
+    user.last_reset_date = utc_today()
+    db.commit()
+
+    def search(db, book_id, question):  # after the first check, another question gets in
+        claim_question(db, user.id)
+        return []
+
+    monkeypatch.setattr(service.retrieval, "search", search)
+    assert ask(api, session_id) == (403, {"error": "Daily question limit reached"})
+    assert gemini.prompts == []
+
+
+def test_yesterdays_failed_question_does_not_lower_todays_count(db, user):
+    yesterday = utc_today() - timedelta(days=1)
+    claim_question(db, user.id)
+    release_question(db, user.id, yesterday)
+    assert questions_today(db, user) == 1
 
 
 def raise_timeout():

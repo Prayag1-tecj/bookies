@@ -3,7 +3,7 @@ import re
 import unicodedata
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.core.validation import NoNulls, text
 
@@ -72,5 +72,5 @@ class ProfileResponse(BaseModel):
     email: str
     plan: str
     books_uploaded: int
-    questions_today: int
+    questions_today: int = Field(validation_alias="questions_used_today")
     storage_used_mb: float
