@@ -154,13 +154,14 @@ class Client:
         return problem, answer, first_ms, (time.perf_counter() - start) * 1000
 
 
-def start_server(command, cwd, base_url, timeout_s):
+def start_server(command, cwd, base_url, timeout_s, log_path):
     parts = shlex.split(command, posix=False)
     if (Path(cwd) / parts[0]).exists():  # Windows resolves relative executables from our cwd, not `cwd`
         parts[0] = str((Path(cwd) / parts[0]).resolve())
     start = time.perf_counter()
-    process = subprocess.Popen(parts, cwd=cwd,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "wb") as log:  # the only place that says why a question failed
+        process = subprocess.Popen(parts, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)
     deadline = start + timeout_s
     while time.perf_counter() < deadline:
         if process.poll() is not None:
@@ -206,9 +207,11 @@ def main():
         if total_asks > DAILY_QUESTION_LIMIT:
             sys.exit(f"{total_asks} asks would exceed the {DAILY_QUESTION_LIMIT}/day limit; lower --questions or --runs")
 
+    output = Path(args.output or f"evaluation/results/http-{args.label}.json")
     process, startup_ms = None, None
     if args.server_cmd:
-        process, startup_ms = start_server(args.server_cmd, args.server_cwd, args.base_url, 600)
+        process, startup_ms = start_server(args.server_cmd, args.server_cwd, args.base_url, 600,
+                                           output.with_suffix(".server.log"))
         print(f"server healthy after {startup_ms:.0f} ms (start-up incl. first request)", flush=True)
 
     client = Client(args.base_url)
@@ -305,7 +308,6 @@ def main():
         "asks": asks,
         "errors": errors,
     }
-    output = Path(args.output or f"evaluation/results/http-{args.label}.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(f"\nSaved {output}")
