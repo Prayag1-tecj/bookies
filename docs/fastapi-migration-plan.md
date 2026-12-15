@@ -195,7 +195,8 @@ A failed answer doesn't count against the limit, as today (Phase 7 makes the cou
     - **markitdown** (Microsoft, MIT license; handles PDF, DOCX, EPUB and more);
     - or small converters of our own using pypdf, python-docx, and ebooklib with markdownify.
 
-    We pick whichever scores better on the eval set. Ruled out:
+    We pick whichever scores better on the eval set. **Decided in Phase 4:** our own small converters, with `pypdfium2` for PDFs. Quality is level with markitdown, it is about 55 times faster on the test PDF, and it keeps chapters and page numbers (`bug-fixes/011`). Ruled out:
+    - `ebooklib`: also AGPL, so the EPUB converter reads the zip file itself;
     - `pymupdf4llm`: its AGPL license clashes with this project's MIT license;
     - `docling`: needs PyTorch models, which won't fit in 512 MB of RAM.
   - The Markdown text is stored in `documents.markdown`.
@@ -236,7 +237,7 @@ One small commit each, measured where that makes sense:
    - Split at headings first, so a chunk never straddles two chapters.
    - Then cut into pieces of about 200 words with a 40-word overlap. Today's 500-word chunks are cut off at the model's 256-token limit, so most of each chunk is never embedded.
    - Each chunk keeps its heading path and page number in new nullable columns, added with an Alembic migration. These make answers like "Chapter 3, p. 41" possible later.
-   - Re-embed the existing books, then rerun the Hit Rate and MRR evals.
+   - Re-embed the existing books, then rerun the Hit Rate and MRR evals. Compare averages over several chunk offsets, not single runs (`bug-fixes/012`).
 2. **Daily limit reset:** reset `questions_today` when the date changes, using the `last_reset_date` field that exists but is never used. (Today the "daily" limit never resets, so it is really 50 questions per account, ever.) Make the check and the increment one atomic SQL `UPDATE ... WHERE questions_today < 50`, run before Gemini, so two questions sent at the same moment can't get past the limit. If the answer then fails, give the question back (decrement), so a failed answer still doesn't count.
 3. **Stop storing uploaded files:** extract the text from a temporary file, then discard the file. Render's free disk is wiped on every restart anyway, and the text is already safe in Postgres.
 4. *(Recommended, small frontend change)* **Streaming answers:** a new `POST /api/chat/ask/stream/` endpoint using Server-Sent Events. Gemini's words appear as they are generated instead of after the full wait. The old `/ask/` endpoint stays, and the full answer is still saved to the database when the stream ends. This is free and already on the README roadmap.

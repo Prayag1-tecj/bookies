@@ -1,6 +1,6 @@
 # 003. Uploads made one database INSERT per row
 
-**Status:** Found and measured; fix planned (Phase 4) | **Found:** Dec 2026
+**Status:** Fixed in FastAPI (Phase 4), not merged yet | **Found:** Dec 2026
 
 ## Symptom
 Uploading one book took **~100 s** on the cloud database. **75–94 %** of that was database writes, while embedding took only ~16 s.
@@ -15,24 +15,25 @@ for index, chunk_text in enumerate(chunks):
     create_embedding(chunk)          # embeds one chunk + 1 more INSERT
 ```
 
-## Fix (planned)
-Embed all chunks in one batch, then write them with a single bulk insert. The vector sits on the same row, so there's no second table.
+## Fix
+Embed all the chunks first, then write them with a single bulk insert. The vector sits on the same row, so there's no second table.
 
 ```python
-vectors = model.embed(chunk_texts)                       # one batched call
-session.execute(insert(Chunk), [                          # one bulk INSERT
-    {"book_id": book.id, "chunk_index": i, "content": t, "embedding": v}
-    for i, (t, v) in enumerate(zip(chunk_texts, vectors))
+# app/features/ingestion/pipeline.py (FastAPI, shortened)
+vectors = embed(chunks)
+db.execute(insert(Chunk), [                               # one bulk INSERT
+    {"book_id": book_id, "chunk_index": i, "content": text, "embedding": vector}
+    for i, (text, vector) in enumerate(zip(chunks, vectors))
 ])
 ```
 
 ## Result
 Before: ~100 s per upload on the cloud, and 1.9 s of writes locally.
-After: *fill in after Phase 4.*
+After: **0.2 s** of writes locally, with 1 INSERT for all the chunks (a test checks this). Not measured on a cloud database yet, where the gain should be bigger.
 
 ## Concept
 - **Round-trip cost / N+1 writes:** network latency × number of queries. Batch them.
-- **Batching:** both for the database (bulk insert) and for the ML model (batched embedding).
+- **Measure before batching everything:** batching the database writes helped a lot. Batching the embedding model did not: on a CPU it was no faster and used more memory.
 
 ## How I'd say it
-"Uploads took about 100 s. Timing each stage showed that most of it was 300+ single-row INSERTs, each one a network round-trip. I switched to batched embedding and one bulk insert."
+"Uploads took about 100 s. Timing each stage showed that most of it was 300+ single-row INSERTs, each one a network round-trip. I switched to one bulk insert, which cut the write time by about 90 % locally."

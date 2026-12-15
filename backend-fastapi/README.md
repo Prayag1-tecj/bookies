@@ -7,6 +7,9 @@ Replaces `backend/` (Django) at cutover. Same URLs and JSON, so the frontend doe
 - `app/features/`: one folder per feature (auth, books, ingestion, retrieval, chat)
 - `app/models.py`: imports every feature's tables; a new feature with tables adds a line here
 - `alembic/versions/`: database migrations
+- `scripts/`: command-line tools, such as the upload benchmark
+
+To support a new file format, add one file to `app/features/ingestion/extractors/`.
 
 ## Set up (PowerShell, from this folder)
 ```powershell
@@ -36,6 +39,8 @@ After changing a model, generate a migration, then read it before applying it:
 ../backend/venv/Scripts/python.exe ../evaluation/with_env.py --env .env.dev --guard-against ../backend/.env -- venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 Then open http://127.0.0.1:8000/docs.
+
+The first upload downloads the embedding model (87 MB) into `embedding-model/`. Uploaded files go to `media/`. Both folders are git-ignored.
 
 ## Test
 `venv/Scripts/python.exe -m pytest -q` skips the database tests. To include them, run pytest through `with_env.py` as above. They use a temporary `bookies_api_test` database, so your dev data is safe.

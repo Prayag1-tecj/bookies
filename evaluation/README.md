@@ -47,7 +47,7 @@ These tools take the "before" numbers for the FastAPI migration (`docs/fastapi-m
 |---|---|---|
 | `with_env.py` | Runs any command with the dev database's env file. It refuses to run if that file points at the production host. | any |
 | `make_fixtures.py` | Makes TXT, DOCX and EPUB copies of one PDF, so every upload format is tested with the same text. | any |
-| `manage.py benchmark_ingestion` | Upload pipeline time per stage: extract, chunk, embed, database writes. Also model load time and peak memory. | Django (a FastAPI port will follow) |
+| `manage.py benchmark_ingestion` | Upload pipeline time per stage: extract, chunk, embed, database writes. Also model load time and peak memory. | Django. The FastAPI version is `backend-fastapi/scripts/benchmark_ingestion.py`. |
 | `benchmark_http.py` | What the user experiences over HTTP: server start-up, upload time per format, question → answer latency, success rate, answers slower than the frontend's 30 s timeout, and server peak memory. | **any backend with the same API** |
 
 Dev-only setup. Run benchmarks only on a local database: one baseline run on a cloud free tier (Neon) used up its 5 GB/month data transfer and paused production.
