@@ -270,14 +270,15 @@ One small commit each, measured where that makes sense:
 **Push:** `docs: before/after eval results`
 
 ### Phase 9: Deployment and cutover
-**What:**
-1. Create the **fresh production database** on a free plan (Supabase, or Neon under a new account). Turn on pgvector, then run `alembic upgrade head` to create the schema.
-2. Create a second free Render service that deploys `migrate/fastapi` against that database. This is staging. Test it with the real frontend.
-3. Open a pull request and merge `migrate/fastapi` into `main`.
-4. Point the production Render service at the new start command (`uvicorn app.main:app ...`) and the new `DATABASE_URL`.
-5. Smoke-test the live site, then delete the staging service.
+**What:** the exact settings are in [`deployment.md`](deployment.md).
+1. Create the **fresh production database**: a new Neon project. The first build turns on pgvector and creates the tables.
+2. Create a second free Render service that deploys `migrate/fastapi` against that database. Test it with the real frontend (a Vercel preview).
+3. Go live: point Vercel's production build at the new service, then merge `migrate/fastapi` into `main`.
+4. Smoke-test the live site.
 
-**Rollback:** redeploy the previous `main` commit, which is the Django app. Its old Neon database works again once Neon's monthly quota resets.
+The tested service *becomes* production, instead of changing the settings of the old one. What was tested is what goes live, and the old service stays untouched.
+
+**Rollback:** Vercel's Instant Rollback to the previous page, which still calls the old Django service. Its old Neon database works again once Neon's monthly quota resets.
 **Why:** the switch is short, and the live site is never left broken.
 **Push:** the PR, then the merge.
 

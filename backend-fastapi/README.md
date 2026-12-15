@@ -50,3 +50,6 @@ The first upload downloads the embedding model (87 MB) into `embedding-model/`. 
 `venv/Scripts/python.exe -m pytest -q` skips the database tests. To include them, run pytest through `with_env.py` as above. They use a temporary `bookies_api_test` database, so your dev data is safe.
 
 GitHub Actions runs every test on each push (`.github/workflows/api-tests.yml`), with its own empty database. Tests never reach Gemini: `tests/conftest.py` removes the key.
+
+## Deploy
+See [`docs/deployment.md`](../docs/deployment.md).
