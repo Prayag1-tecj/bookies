@@ -87,7 +87,7 @@ def user(api, db):
 
 @pytest.fixture
 def book(db, user):
-    book = Book(user_id=user.id, title="T", file_type="TXT", file_size_mb=1)
+    book = Book(user_id=user.id, title="T", file_type="TXT", file_size_mb=1, status="READY")
     db.add(book)
     db.commit()
     return book
@@ -267,6 +267,14 @@ def test_yesterdays_failed_question_does_not_lower_todays_count(db, user):
     claim_question(db, user.id)
     release_question(db, user.id, yesterday)
     assert questions_today(db, user) == 1
+
+
+def test_a_book_that_is_not_ready(api, db, user, book, session_id, gemini):
+    book.status = "PROCESSING"
+    db.commit()
+    assert ask(api, session_id) == (409, {"error": "This book is not ready to chat yet."})
+    assert gemini.prompts == []
+    assert questions_today(db, user) == 0
 
 
 def raise_timeout():

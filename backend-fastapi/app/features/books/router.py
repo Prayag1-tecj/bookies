@@ -1,3 +1,4 @@
+from io import BytesIO
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, UploadFile
@@ -6,7 +7,7 @@ from pydantic import BeforeValidator
 from app.core.deps import CurrentUser, DbSession
 from app.core.errors import ApiError
 from app.core.validation import NoNulls, text
-from app.features.books import service
+from app.features.books import service, worker
 from app.features.books.models import Book
 from app.features.books.schemas import BookResponse, DeleteResponse, UploadResponse
 
@@ -21,7 +22,7 @@ def not_found() -> ApiError:
     return ApiError(404, {"detail": "No Book matches the given query."})
 
 
-# Plain def: converting and embedding a book takes seconds, so it must run in the thread pool.
+# Answers as soon as the book is saved as PROCESSING. The frontend then polls the book.
 @router.post("/upload/", status_code=201)
 def upload(
     user: CurrentUser,
@@ -30,17 +31,17 @@ def upload(
     title: Annotated[str, Form(), text(max_length=255), NoNulls] = "",
 ) -> UploadResponse:
     try:
-        book = service.add_book(
+        book = service.create_book(
             db,
             user,
-            file=file.file if file else None,
+            has_file=file is not None,
             filename=(file.filename or "") if file else "",
             size=(file.size or 0) if file else 0,
             title=title,
         )
     except service.UploadRefused as error:
         raise ApiError(400, {"error": str(error)}) from None
-    return UploadResponse(
+    response = UploadResponse(
         id=book.id,
         title=book.title,
         file="",  # Django sent the stored file's URL; here only the text is kept
@@ -48,6 +49,9 @@ def upload(
         file_size_mb=book.file_size_mb,
         status=book.status,
     )
+    # The uploaded file is closed when the request ends, so the worker gets a copy (5 MB at most).
+    worker.submit(service.process_book, book.id, book.file_type, BytesIO(file.file.read()))
+    return response
 
 
 @router.get("/", response_model=list[BookResponse])

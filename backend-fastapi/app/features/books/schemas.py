@@ -11,6 +11,8 @@ class BookResponse(BaseModel):
     file_type: str
     file_size_mb: float
     status: str
+    stage: str | None
+    error: str | None
     created_at: datetime
 
 

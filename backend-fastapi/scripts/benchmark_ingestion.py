@@ -68,7 +68,9 @@ def upload_once(db, user, path: Path) -> dict:
     timings.clear()
     start = time.perf_counter()
     with path.open("rb") as file:
-        book = service.add_book(db, user, file, path.name, path.stat().st_size, f"bench-{path.stem}")
+        size = path.stat().st_size
+        book = service.create_book(db, user, True, path.name, size, f"bench-{path.stem}")
+        service.process_book(book.id, book.file_type, file)
     total = (time.perf_counter() - start) * 1000
     chunks = db.scalar(select(func.count()).select_from(Chunk).where(Chunk.book_id == book.id))
     row = {

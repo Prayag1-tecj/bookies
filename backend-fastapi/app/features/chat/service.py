@@ -3,6 +3,7 @@ from sqlalchemy import case, delete, select, update
 from sqlalchemy.orm import Session
 
 from app.features.auth.service import claim_question, release_question
+from app.features.books.models import Book
 from app.features.books.service import get_book
 from app.features.chat import llm
 from app.features.chat.models import ChatMessage, ChatSession
@@ -17,6 +18,10 @@ class SessionNotFound(Exception):
 
 
 class LimitReached(Exception):
+    pass
+
+
+class BookNotReady(Exception):
     pass
 
 
@@ -76,6 +81,8 @@ def ask(db: Session, user_id: int, session_id: int, question: str) -> str:
     and given back if no answer comes out of it.
     """
     session = get_session(db, user_id, session_id)
+    if db.scalar(select(Book.status).where(Book.id == session.book_id)) != "READY":
+        raise BookNotReady
     passages = retrieval.search(db, session.book_id, question)
     day = claim_question(db, user_id)
     if day is None:

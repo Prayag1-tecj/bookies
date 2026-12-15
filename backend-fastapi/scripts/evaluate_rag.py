@@ -116,10 +116,12 @@ def main() -> None:
         db.commit()
         book_id = None
         try:
+            size = args.book.stat().st_size
+            book = books.create_book(db, user, True, args.book.name, size, "eval book")
+            book_id = book.id
+            # Also loads the embedding model, so no question pays for that.
             with args.book.open("rb") as file:
-                size = args.book.stat().st_size
-                # Uploading also loads the embedding model, so no question pays for that.
-                book_id = books.add_book(db, user, file, args.book.name, size, "eval book").id
+                books.process_book(book_id, book.file_type, file)
             chunk_count = db.scalar(
                 select(func.count()).select_from(Chunk).where(Chunk.book_id == book_id)
             )

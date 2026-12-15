@@ -89,6 +89,8 @@ def ask(body: AskRequest, user: CurrentUser, db: DbSession) -> AskResponse:
         answer = service.ask(db, user.id, session_id, question)
     except service.SessionNotFound:
         raise session_not_found() from None
+    except service.BookNotReady:
+        raise ApiError(409, {"error": "This book is not ready to chat yet."}) from None
     except service.LimitReached:  # another question took the last one since the check above
         raise limit_reached() from None
     except llm.AnswerRefused as error:

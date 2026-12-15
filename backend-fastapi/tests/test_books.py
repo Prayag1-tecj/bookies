@@ -1,5 +1,6 @@
 """Books endpoints. Expected bodies were captured from the real Django app."""
 import re
+from contextlib import nullcontext
 
 import numpy as np
 import pytest
@@ -9,6 +10,7 @@ from app.core.limits import MAX_BOOKS_PER_USER
 from app.core.security import create_token
 from app.features.auth.models import User
 from app.features.auth.service import claim_book_slot, release_book_slot
+from app.features.books import service, worker
 from app.features.books.models import Book
 from app.features.ingestion import pipeline
 from app.features.ingestion.models import Chunk, Document
@@ -16,7 +18,6 @@ from tests import sample_files
 
 UPLOAD = "/api/books/upload/"
 MB = 1024 * 1024
-CANNOT_PROCESS = {"error": "We could not process this book. Please try another file."}
 NOT_FOUND = {"detail": "No Book matches the given query."}
 
 
@@ -24,6 +25,19 @@ NOT_FOUND = {"detail": "No Book matches the given query."}
 def fake_embed(monkeypatch):
     """No test needs the real model."""
     monkeypatch.setattr(pipeline, "embed", lambda texts: [np.full(384, 0.5) for _ in texts])
+
+
+@pytest.fixture(autouse=True)
+def jobs(monkeypatch, request):
+    """Background jobs run at once, in the test's own session. Returns the ones held back."""
+    held = []
+    if "db" in request.fixturenames:
+        db = request.getfixturevalue("db")
+        monkeypatch.setattr(service, "SessionLocal", lambda: nullcontext(db))
+    hold = request.node.get_closest_marker("hold_jobs")
+    submit = (lambda *job: held.append(job)) if hold else worker.run
+    monkeypatch.setattr(worker, "submit", submit)
+    return held
 
 
 def make_user(db, name):
@@ -64,9 +78,10 @@ def test_upload_list_detail_delete(api, db, user):
         "title": "my.book v2",
         "file_type": "TXT",
         "file_size_mb": 2.0,
-        "status": "READY",
+        "status": "PROCESSING",
     }
     assert body == expected
+    expected |= {"status": "READY", "stage": None, "error": None}
     assert usage(db, user) == (1, 2.0)
 
     [listed] = api.get("/api/books/").json()
@@ -84,6 +99,11 @@ def test_upload_list_detail_delete(api, db, user):
     assert usage(db, user) == (0, 0.0)
 
 
+def only_book(api):
+    [book] = api.get("/api/books/").json()
+    return book["status"], book["stage"], book["error"]
+
+
 @pytest.mark.parametrize(
     ("name", "data"),
     [
@@ -97,6 +117,7 @@ def test_every_format(api, user, name, data):
     response = upload(api, name, data)
     assert response.status_code == 201
     assert response.json()["file_type"] == name[2:].upper()
+    assert only_book(api) == ("READY", None, None)
 
 
 def test_text_and_chunks_are_saved_in_few_statements(api, db, user):
@@ -171,20 +192,70 @@ def test_file_of_exactly_the_limit_is_allowed(api, user):
     [("a.pdf", b"not a pdf"), ("a.txt", b" \n "), ("a.pdf", sample_files.pdf([[]]))],
     ids=["damaged", "no text", "scanned"],
 )
-def test_unreadable_file_leaves_nothing_behind(api, db, user, name, data):
+def test_unreadable_file_fails_with_a_reason(api, db, user, name, data):
     response = upload(api, name, data)
-    assert (response.status_code, response.json()) == (400, CANNOT_PROCESS)
+    assert (response.status_code, response.json()["status"]) == (201, "PROCESSING")
+    assert only_book(api) == ("FAILED", None, service.UNREADABLE)
+    assert usage(db, user)[0] == 1  # until the user deletes it
+    api.delete(f"/api/books/{response.json()['id']}/delete/")
     assert usage(db, user) == (0, 0.0)
-    assert db.scalar(select(func.count()).select_from(Book)) == 0
 
 
-def test_crash_during_ingestion_leaves_nothing_behind(api, db, user, monkeypatch):
+def test_crash_during_ingestion(api, db, user, monkeypatch, caplog):
     def broken(texts):
         raise RuntimeError("model failed")
 
     monkeypatch.setattr(pipeline, "embed", broken)
-    assert upload(api).status_code == 500
+    assert upload(api).status_code == 201
+    assert only_book(api) == ("FAILED", None, service.CRASHED)
+    assert "model failed" in caplog.text
+    assert db.scalar(select(func.count()).select_from(Document)) == 0
+
+
+def test_stages(api, user, monkeypatch):
+    seen = []
+
+    def spy(name, result):
+        def step(*args):
+            seen.append(only_book(api))
+            return result
+
+        monkeypatch.setattr(pipeline, name, step)
+
+    spy("extract_markdown", "text")
+    spy("embed", [np.full(384, 0.5)])
+    upload(api)
+    assert seen == [("PROCESSING", "CONVERTING", None), ("PROCESSING", "EMBEDDING", None)]
+
+
+@pytest.mark.hold_jobs
+def test_upload_answers_before_the_work_starts(api, user, jobs):
+    upload(api)
+    assert only_book(api) == ("PROCESSING", "QUEUED", None)
+    worker.run(*jobs[0])
+    assert only_book(api) == ("READY", None, None)
+
+
+@pytest.mark.hold_jobs
+def test_book_deleted_while_queued(api, db, user, jobs, caplog):
+    book_id = upload(api).json()["id"]
+    api.delete(f"/api/books/{book_id}/delete/")
+    worker.run(*jobs[0])
+    assert api.get("/api/books/").json() == []
     assert usage(db, user) == (0, 0.0)
+    assert caplog.text == ""
+
+
+@pytest.mark.hold_jobs
+def test_restart_fails_only_unfinished_books(api, db, user, jobs):
+    upload(api, "done.txt")
+    worker.run(*jobs[0])
+    upload(api, "waiting.txt")
+    service.fail_interrupted_books(db)
+    assert [(b["title"], b["status"], b["error"]) for b in api.get("/api/books/").json()] == [
+        ("waiting", "FAILED", service.INTERRUPTED),
+        ("done", "READY", None),
+    ]
 
 
 def test_book_limit(api, db, user):
