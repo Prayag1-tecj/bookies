@@ -124,6 +124,36 @@ class Client:
         return response, ms + (time.perf_counter() - start) * 1000
 
 
+    def ask(self, session_id, question, stream):
+        """Returns (problem or None, answer, ms to the first words, ms to the complete answer)."""
+        body = {"session_id": session_id, "question": question}
+        if not stream:
+            response, ms = self.call("POST", "/api/chat/ask/", json=body)
+            if response.status_code != 200:
+                return f"{response.status_code}: {response.text[:300]}", "", None, ms
+            return None, response.json().get("answer", ""), None, ms
+
+        start = time.perf_counter()
+        answer, first_ms, problem = "", None, "the stream ended without a done event"
+        with self.session.post(self.base_url + "/api/chat/ask/stream/", json=body, stream=True, timeout=900) as response:
+            if response.status_code != 200:
+                problem = f"{response.status_code}: {response.text[:300]}"
+            else:
+                # chunk_size=1: otherwise requests waits for 512 bytes before it passes anything on.
+                for line in response.iter_lines(chunk_size=1):
+                    if not line.startswith(b"data: "):
+                        continue
+                    event = json.loads(line[6:])
+                    if event.get("text"):
+                        first_ms = first_ms or (time.perf_counter() - start) * 1000
+                        answer += event["text"]
+                    elif "error" in event:
+                        problem = event["error"]
+                    elif event.get("done"):
+                        problem = None
+        return problem, answer, first_ms, (time.perf_counter() - start) * 1000
+
+
 def start_server(command, cwd, base_url, timeout_s):
     parts = shlex.split(command, posix=False)
     if (Path(cwd) / parts[0]).exists():  # Windows resolves relative executables from our cwd, not `cwd`
@@ -158,6 +188,8 @@ def main():
     parser.add_argument("--questions", type=int, default=10, help="first N questions of the dataset")
     parser.add_argument("--runs", type=int, default=3, help="measured question rounds")
     parser.add_argument("--warmup", type=int, default=1, help="warm-up rounds (also used for upload)")
+    parser.add_argument("--stream", action="store_true",
+                        help="ask through /ask/stream/ and also time the first words (FastAPI only)")
     parser.add_argument("--delay", type=float, default=6.0, help="pause between asks (Gemini free-tier RPM)")
     parser.add_argument("--output", help="defaults to evaluation/results/http-<label>.json")
     args = parser.parse_args()
@@ -211,19 +243,18 @@ def main():
             for run in range(args.warmup + args.runs):
                 kind = "warmup" if run < args.warmup else "measured"
                 for index, item in enumerate(questions):
-                    response, ms = client.call("POST", "/api/chat/ask/",
-                                               json={"session_id": session_id, "question": item["question"]})
-                    ok = response.status_code == 200
-                    answer = response.json().get("answer", "") if ok else ""
+                    problem, answer, first_ms, ms = client.ask(session_id, item["question"], args.stream)
+                    ok = problem is None
                     asks.append({"case_id": item.get("id"), "run": run + 1, "kind": kind,
                                  "first_ask_of_server": run == 0 and index == 0,
-                                 "status_code": response.status_code, "ms": round(ms, 1),
+                                 "ok": ok, "ms": round(ms, 1),
+                                 "first_words_ms": round(first_ms, 1) if first_ms else None,
                                  "answer_chars": len(answer)})
-                    print(f"ask {item.get('id')} run {run + 1} ({kind}): {ms:.0f} ms [{response.status_code}]",
-                          flush=True)
+                    first = f", first words {first_ms:.0f} ms" if first_ms else ""
+                    print(f"ask {item.get('id')} run {run + 1} ({kind}): {ms:.0f} ms{first} "
+                          f"[{'ok' if ok else problem}]", flush=True)
                     if not ok:
-                        errors.append({"step": "ask", "case_id": item.get("id"), "status": response.status_code,
-                                       "body": response.text[:300]})
+                        errors.append({"step": "ask", "case_id": item.get("id"), "problem": problem})
                     time.sleep(args.delay)
 
             client.call("DELETE", f"/api/books/{book_id}/delete/")
@@ -237,14 +268,16 @@ def main():
     for row in uploads:
         if row["kind"] == "measured" and row["status_code"] == 201:
             measured_uploads.setdefault(row["file"], []).append(row["ms"])
-    measured_asks = [r["ms"] for r in asks if r["kind"] == "measured" and r["status_code"] == 200]
-    all_ok_asks = [r for r in asks if r["status_code"] == 200]
+    measured_asks = [r["ms"] for r in asks if r["kind"] == "measured" and r["ok"]]
+    first_words = [r["first_words_ms"] for r in asks if r["kind"] == "measured" and r["ok"] and r["first_words_ms"]]
+    all_ok_asks = [r for r in asks if r["ok"]]
 
     summary = {
         "server_startup_to_first_response_ms": round(startup_ms, 1) if startup_ms else None,
         "server_peak_memory_mb": memory,
         "upload_ms_by_file": {name: stats(values) for name, values in measured_uploads.items()},
         "ask_ms": stats(measured_asks),
+        "first_words_ms": stats(first_words),
         "first_ask_ms": next((r["ms"] for r in asks if r["first_ask_of_server"]), None),
         "ask_success_rate": round(len(all_ok_asks) / len(asks), 3) if asks else None,
         "asks_over_frontend_timeout": (sum(1 for r in all_ok_asks if r["ms"] > FRONTEND_TIMEOUT_MS)

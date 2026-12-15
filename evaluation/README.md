@@ -65,6 +65,8 @@ backend/venv/Scripts/python.exe evaluation/with_env.py --env backend/.env.dev --
   --questions 10 --runs 3 --warmup 1 --delay 6
 ```
 
+For FastAPI, use `--server-cmd "venv/Scripts/python.exe -m uvicorn app.main:app --port 8010" --server-cwd backend-fastapi`, and wrap the command in a second `with_env.py --env backend-fastapi/.env.dev`: the outer one supplies the test account, the inner one FastAPI's own database and key. Add `--stream` to ask through `/api/chat/ask/stream/`, which also times the first words.
+
 Keep `--questions × (warmup + runs)` at or below 50: that's the daily question limit for each user. `--delay` keeps the run inside the Gemini free-tier rate limit, and it's left out of all timings.
 
 ## Metrics
