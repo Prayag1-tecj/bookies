@@ -6,7 +6,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 
 | # | Issue | Type | Status |
 |---|---|---|---|
-| 001 | [Every question downloaded about 75 MB (retrieval over-fetch)](001-retrieval-over-fetch.md) | Performance / database | Found and measured; fix planned (Phase 5) |
+| 001 | [Every question downloaded about 75 MB (retrieval over-fetch)](001-retrieval-over-fetch.md) | Performance / database | Fixed in FastAPI (Phase 5), not merged yet |
 | 002 | [A benchmark paused the production database](002-benchmark-paused-production-db.md) | Incident / cloud cost | Resolved (process change) |
 | 003 | [Uploads made one database INSERT per row](003-one-insert-per-row.md) | Performance / database | Fixed in FastAPI (Phase 4), not merged yet |
 | 004 | [The "daily" question limit never resets](004-daily-limit-never-resets.md) | Logic bug | Found; fix planned (Phase 7) |
@@ -18,6 +18,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 010 | [Some uploads crashed, and files without text were accepted](010-unusual-files-crashed-upload.md) | Validation / encoding | Fixed in FastAPI (Phase 4), not merged yet |
 | 011 | [Reading a PDF took longer than embedding it](011-slow-pdf-extraction.md) | Performance | Fixed in FastAPI (Phase 4), not merged yet |
 | 012 | [One evaluation run was too noisy to compare options](012-eval-noise.md) | Evaluation method | Found; new method used since Phase 4 |
+| 013 | [The planned vector index would have lost results](013-vector-index-loses-results.md) | Database / RAG quality | Avoided (Phase 5) |
 
 ## Template for new entries
 

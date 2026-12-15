@@ -89,7 +89,7 @@ backend-fastapi/
 **Why this helps the project scale:**
 - **The codebase scales.** Features can be added, changed or deleted on their own, and several people could work on different slices without conflicts.
 - **The system can scale later.** Slices already have clear boundaries, so the heavy one, `ingestion`, could move into a separate background worker (a queue plus a worker process) without touching auth, books or chat. That's how you'd handle many uploads at once.
-- **Honest note:** slicing organises the code. Speed under load comes from the other parts of this plan: a stateless API that can run as several copies, the pgvector index, and moving ingestion off the request.
+- **Honest note:** slicing organises the code. Speed under load comes from the other parts of this plan: a stateless API that can run as several copies, searching inside Postgres, and moving ingestion off the request.
 
 How Django pieces map to FastAPI:
 
@@ -212,7 +212,7 @@ A failed answer doesn't count against the limit, as today (Phase 7 makes the cou
 ### Phase 5: pgvector, the main speed-up (`features/retrieval`)
 **What:**
 - Ingestion writes chunks and their vectors in **batches**, not one INSERT per row. The baseline spent 75–94% of upload time on one-by-one writes.
-- An Alembic migration adds an HNSW index on `chunks.embedding`, using cosine distance.
+- **No HNSW index** (changed in Phase 5; the plan first included one). Each search covers one book, about 156 chunks. Comparing them all takes 2 ms and is exact, while HNSW filters by book only after searching and loses results. Measured in `bug-fixes/013`.
 - Retrieval becomes a single SQL query that returns only the 5 best chunks, and never the book text:
 ```sql
 SELECT id, chunk_index, content FROM chunks WHERE book_id = :id
@@ -220,7 +220,7 @@ ORDER BY embedding <=> :question_vector LIMIT 5;
 ```
 **Why:** today Django downloads every vector *and the whole book's text once per chunk*, about 75 MB per question, and compares the vectors one by one in Python. Postgres can find the closest five itself.
 **Measure:** rerun the Phase 0.5 retrieval eval. This is checkpoint 1 in Phase 8.5.
-**Push:** `perf(ingestion): batch chunk and vector writes`, `feat(rag): HNSW index + SQL vector search`
+**Push:** `perf(ingestion): batch chunk and vector writes`, `feat(rag): SQL vector search`
 
 ### Phase 6: Chat and Gemini (`features/chat`)
 **What:** The chat slice gets answers only through `retrieval.service.search()` and its own `llm.py`. It never queries chunks directly.
