@@ -1,6 +1,6 @@
 # 018. The first visitor after a quiet spell could not log in
 
-**Status:** Fixed in the frontend (Phase 9), not merged yet | **Found:** 21 Dec 2026, checking the live site after the launch
+**Status:** Fixed in the frontend (Phase 9), live since 21 Dec 2026 | **Found:** 21 Dec 2026, checking the live site after the launch
 
 ## Symptom
 The API's first answer after a quiet spell took **54 s**. The page gives up after 30 s, so logging in ended in an error. Someone who was already logged in was **logged out**.

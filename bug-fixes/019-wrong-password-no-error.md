@@ -1,6 +1,6 @@
 # 019. A wrong password showed no error
 
-**Status:** Fixed in the frontend (Phase 9), not merged yet | **Found:** 21 Dec 2026, while testing 018
+**Status:** Fixed in the frontend (Phase 9), live since 21 Dec 2026 | **Found:** 21 Dec 2026, while testing 018
 
 ## Symptom
 After a wrong password, the login page reloaded with empty fields and no message.
