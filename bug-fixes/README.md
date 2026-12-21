@@ -22,6 +22,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 014 | [Refused and empty AI answers were not handled](014-blocked-and-empty-answers.md) | Error handling / LLM | Fixed in FastAPI (Phase 6), not merged yet |
 | 015 | [A late answer appeared in the wrong chat](015-answer-in-the-wrong-chat.md) | Frontend / async | Fixed in the frontend (Phase 7), not merged yet |
 | 016 | [The migration silently lost the retries when Gemini is busy](016-lost-gemini-retries.md) | Reliability / LLM | Fixed in FastAPI (Phase 8.5), not merged yet |
+| 017 | [Refreshing any page gave a 404](017-refresh-gives-404.md) | Frontend / hosting | Fix written (Phase 9), not merged yet |
 
 ## Template for new entries
 

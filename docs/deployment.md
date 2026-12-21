@@ -48,7 +48,8 @@ Environment variables:
 3. Put the preview's branch URL in `CORS_ALLOWED_ORIGINS` on Render.
 4. Click through: register, log in, upload one small book, ask a question, delete the book. Check that:
    - the answer appears piece by piece (Render's proxy must not collect it);
-   - memory in Render's metrics stays under 512 MB;
+   - refreshing a page keeps you on it;
+   - Render's Events page shows no restart for running out of memory (the free plan does not show memory use);
    - the upload finishes. Expect minutes, see below.
 
 ## 4. Go live
@@ -73,6 +74,8 @@ Rehearsed on 15 Dec 2026 in a Linux container limited to Render's free size (512
 | Server start | 22 s, plus Render's own wake-up time |
 | Processing the TXT book | **7.5 min** (about 15 s on the laptop) |
 | Other requests during that time | median 0.2 s, at most 0.8 s |
+
+On Render itself (21 Dec 2026), a 108,000-word EPUB took 6 to 7 minutes, faster than the rehearsal predicted (10 to 11).
 
 - The upload time is the embedding model's own work, about 44 s of full CPU. Changing the number of threads or the batch size did not help.
 - Render gives all free services together 750 hours a month, about one service that never sleeps. Don't keep both the old and the new service awake with an uptime monitor.
