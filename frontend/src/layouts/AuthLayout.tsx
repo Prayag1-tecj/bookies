@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router-dom'
 import Logo from '@/components/ui/Logo'
+import WakeUpNotice from '@/components/ui/WakeUpNotice'
 
 function AuthLayout() {
   return (
@@ -9,6 +10,7 @@ function AuthLayout() {
           <Logo />
         </div>
         <Outlet />
+        <WakeUpNotice />
       </div>
     </div>
   )
