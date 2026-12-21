@@ -1,4 +1,5 @@
-import api, { storeToken, clearToken, getStoredToken } from './api'
+import api, { LOGIN_URL, storeToken, clearToken, getStoredToken } from './api'
+import { WAKE_UP_TIMEOUT_MS } from './serverWakeUp'
 import type { User } from '@/types/auth'
 
 // ─── Backend response shapes ─────────────────────────────────────────────────
@@ -33,7 +34,7 @@ function profileToUser(profile: ProfileResponse): User {
 // ─── Fetch profile after any login ───────────────────────────────────────────
 
 async function fetchProfile(): Promise<User> {
-  const { data } = await api.get<ProfileResponse>('/api/auth/profile/')
+  const { data } = await api.get<ProfileResponse>('/api/auth/profile/', { timeout: WAKE_UP_TIMEOUT_MS })
   return profileToUser(data)
 }
 
@@ -51,10 +52,10 @@ export async function loginRequest(credentials: {
   email: string
   password: string
 }): Promise<User> {
-  const { data } = await api.post<TokenResponse>('/api/auth/login/', {
+  const { data } = await api.post<TokenResponse>(LOGIN_URL, {
     username: credentials.email, // send email value in username field
     password: credentials.password,
-  })
+  }, { timeout: WAKE_UP_TIMEOUT_MS })
   storeToken(data.access)
   return fetchProfile()
 }
@@ -69,13 +70,13 @@ export async function registerRequest(credentials: {
     username: credentials.email, // use email as username for login-by-email to work
     email: credentials.email,
     password: credentials.password,
-  })
+  }, { timeout: WAKE_UP_TIMEOUT_MS })
 
   // Step 2: Immediately log in to get the token
-  const { data } = await api.post<TokenResponse>('/api/auth/login/', {
+  const { data } = await api.post<TokenResponse>(LOGIN_URL, {
     username: credentials.email,
     password: credentials.password,
-  })
+  }, { timeout: WAKE_UP_TIMEOUT_MS })
   storeToken(data.access)
 
   // Step 3: Fetch profile to get full user data
@@ -112,7 +113,8 @@ export async function restoreSession(): Promise<User | null> {
   try {
     return await fetchProfile()
   } catch {
-    clearToken()
+    // A refused token (401) is already cleared in api.ts. Any other problem, such as a server
+    // that is still waking up, says nothing about the token, so the visitor keeps it.
     return null
   }
 }

@@ -1,6 +1,6 @@
 # 011. Reading a PDF took longer than embedding it
 
-**Status:** Fixed in FastAPI (Phase 4), not merged yet | **Found:** Dec 2026, in the Django baseline
+**Status:** Fixed in FastAPI (Phase 4), live since 21 Dec 2026 | **Found:** Dec 2026, in the Django baseline
 
 ## Symptom
 Uploading the 256-page test PDF took **23 s**, and **13.8 s** of that was only getting the text out.

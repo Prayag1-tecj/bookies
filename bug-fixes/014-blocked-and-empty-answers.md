@@ -1,6 +1,6 @@
 # 014. Refused and empty AI answers were not handled
 
-**Status:** Fixed in FastAPI (Phase 6), not merged yet | **Found:** 15 Dec 2026, in code review and while recording Django's responses
+**Status:** Fixed in FastAPI (Phase 6), live since 21 Dec 2026 | **Found:** 15 Dec 2026, in code review and while recording Django's responses
 
 ## Symptom
 1. When Gemini's safety filter blocks a question, the user gets "Failed to generate an answer. Please try again." Trying again cannot help.

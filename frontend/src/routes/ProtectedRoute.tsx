@@ -1,4 +1,5 @@
 import { Navigate, Outlet } from 'react-router-dom'
+import WakeUpNotice from '@/components/ui/WakeUpNotice'
 import { useAuth } from '@/hooks/useAuth'
 import { ROUTES } from './paths'
 
@@ -9,8 +10,9 @@ function ProtectedRoute() {
   // app load), avoid redirecting prematurely — show a simple loading state.
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-surface">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-surface">
         <p className="text-sm text-gray-400">Loading...</p>
+        <WakeUpNotice />
       </div>
     )
   }

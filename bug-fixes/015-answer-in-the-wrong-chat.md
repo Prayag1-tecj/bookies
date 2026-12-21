@@ -1,6 +1,6 @@
 # 015. A late answer appeared in the wrong chat
 
-**Status:** Fixed in the frontend (Phase 7, streaming), not merged yet | **Found:** 15 Dec 2026, reading the code before adding streaming
+**Status:** Fixed in the frontend (Phase 7, streaming), live since 21 Dec 2026 | **Found:** 15 Dec 2026, reading the code before adding streaming
 
 ## Symptom
 Ask a question, then open another chat before the answer arrives. The answer is added to the chat that is now open. It is only on the screen: the database has it in the right chat, so a reload "fixes" it.

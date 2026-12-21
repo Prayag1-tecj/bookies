@@ -1,6 +1,6 @@
 # 005. Parallel requests can get past the question limit
 
-**Status:** Fixed in FastAPI (Phase 7), not merged yet | **Found:** 15 Dec 2026, in code review (never seen in production)
+**Status:** Fixed in FastAPI (Phase 7), live since 21 Dec 2026 | **Found:** 15 Dec 2026, in code review (never seen in production)
 
 ## Symptom (in theory)
 A user at 49 questions sends 2 questions at the same moment. Both are answered, and the count reaches 51.

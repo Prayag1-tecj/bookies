@@ -1,6 +1,6 @@
 # 017. Refreshing any page gave a 404
 
-**Status:** Fix written (Phase 9), not checked on Vercel or merged yet | **Found:** 21 Dec 2026, testing the preview by hand
+**Status:** Fixed (Phase 9), live since 21 Dec 2026 | **Found:** 21 Dec 2026, testing the preview by hand
 
 ## Symptom
 Refreshing a chat showed Vercel's "This page doesn't exist". The live Django version has it too: `/` answers 200, but `/login` and `/books` answer 404.
@@ -20,7 +20,7 @@ It never showed up in development, because Vite's dev server already sends unkno
 ```
 
 ## Result
-To be checked on the preview: `/login` and a refreshed chat should open.
+On the live site, `/login` and `/books` went from 404 to 200.
 
 ## Concept
 Client-side routing in a single-page app needs a fallback to `index.html` on the server.

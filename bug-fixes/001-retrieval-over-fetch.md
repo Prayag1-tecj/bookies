@@ -1,6 +1,6 @@
 # 001. Every question downloaded about 75 MB (retrieval over-fetch)
 
-**Status:** Fixed in FastAPI (Phase 5), not merged yet | **Found:** Dec 2026
+**Status:** Fixed in FastAPI (Phase 5), live since 21 Dec 2026 | **Found:** Dec 2026
 
 ## Symptom
 - One question took **6–8 s** just to find the relevant passages on the cloud database, and about 0.75 s locally.

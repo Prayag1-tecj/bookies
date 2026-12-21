@@ -1,6 +1,6 @@
 # 006. Most of each chunk was never embedded
 
-**Status:** Fixed in FastAPI (Phase 7), not merged yet | **Found:** Dec 2026, in code review
+**Status:** Fixed in FastAPI (Phase 7), live since 21 Dec 2026 | **Found:** Dec 2026, in code review
 
 ## Symptom
 Retrieval quality is mediocre: **Hit Rate@5 0.60, MRR@5 0.36**. A passage can exist in a chunk and still not be found.

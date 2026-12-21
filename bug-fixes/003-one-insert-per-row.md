@@ -1,6 +1,6 @@
 # 003. Uploads made one database INSERT per row
 
-**Status:** Fixed in FastAPI (Phase 4), not merged yet | **Found:** Dec 2026
+**Status:** Fixed in FastAPI (Phase 4), live since 21 Dec 2026 | **Found:** Dec 2026
 
 ## Symptom
 Uploading one book took **~100 s** on the cloud database. **75–94 %** of that was database writes, while embedding took only ~16 s.

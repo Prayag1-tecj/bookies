@@ -24,8 +24,9 @@ responses.
 -   JWT Authentication
 -   Multi-format document upload (PDF, EPUB, DOCX, TXT)
 -   Retrieval-Augmented Generation (RAG)
--   Semantic search with Sentence Transformers
--   Google Gemini 2.5 Flash integration
+-   Semantic search inside PostgreSQL with pgvector
+-   Google Gemini 2.5 Flash integration, with streamed answers
+-   Uploads processed in the background, with progress
 -   Book-specific workspaces
 -   Persistent chat sessions
 -   Markdown responses
@@ -36,41 +37,59 @@ responses.
   Layer        Technologies
   ------------ ---------------------------------------
   Frontend     React, TypeScript, Vite, Tailwind CSS
-  Backend      Django REST Framework
-  Database     PostgreSQL (Neon)
+  Backend      FastAPI, SQLAlchemy, Alembic
+  Database     PostgreSQL + pgvector (Neon)
   AI           Google Gemini 2.5 Flash
-  Embeddings   all-MiniLM-L6-v2
+  Embeddings   all-MiniLM-L6-v2 (fastembed, ONNX)
   Deployment   Vercel, Render
 
 ## Architecture
 
-![Architecture](assets/screenshots/BackEnd_Architecture.png)
+``` mermaid
+flowchart TD
+    React["React app (Vercel)"] -->|"JSON, streamed answers"| API["FastAPI (Render)"]
+    subgraph Upload["Upload, in the background"]
+        File["PDF, EPUB, DOCX, TXT"] --> Markdown --> Chunks --> Vectors["Vectors (MiniLM)"]
+    end
+    subgraph Question
+        Search["Find the closest passages"] --> Gemini["Gemini 2.5 Flash"]
+    end
+    API --> Upload
+    API --> Question
+    Vectors --> DB[("PostgreSQL + pgvector (Neon)")]
+    DB --> Search
+```
 
 ## Project Structure
 
 ``` text
 Bookies/
-├── backend/
-├── frontend/
-├── assets/
-├── README.md
-├── ARCHITECTURE.md
-├── API.md
-└── DEPLOYMENT.md
+├── backend-fastapi/              the live API
+├── frontend/                     the React app
+├── evaluation/                   benchmarks and retrieval evaluation
+├── bug-fixes/                    each bug: cause, fix and result
+├── debugging-and-improvements/   measurements
+├── docs/                         migration plan, deployment
+└── backend/                      the first version (Django), no longer live
 ```
 
 ## Running Locally
 
 ### Backend
 
+Needs Python 3.14 and a PostgreSQL database with pgvector.
+
 ``` bash
-cd backend
+cd backend-fastapi
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+copy .env.example .env
+python -m alembic upgrade head
+uvicorn app.main:app --reload
 ```
+
+Fill in `.env` before the `alembic` line. Tests and Windows notes: [backend-fastapi/README.md](backend-fastapi/README.md).
 
 ### Frontend
 
@@ -85,12 +104,11 @@ npm run dev
 Backend:
 
 ``` env
-SECRET_KEY=
-DEBUG=False
 DATABASE_URL=
+DB_SSL_REQUIRE=True
+SECRET_KEY=
 GEMINI_API_KEY=
-ALLOWED_HOSTS=
-CORS_ALLOWED_ORIGINS=
+CORS_ALLOWED_ORIGINS=http://localhost:5173
 ```
 
 Frontend:
@@ -104,13 +122,14 @@ VITE_API_BASE_URL=http://localhost:8000
 -   End-to-end RAG pipeline
 -   Semantic retrieval
 -   Context-grounded LLM responses
--   Modular Django architecture
+-   One folder per feature (vertical slices)
+-   Automated tests on every push (GitHub Actions)
 -   Ownership-based authorization
 -   Production deployment
 
 ## Results: Django → FastAPI + pgvector
 
-The backend is being moved to FastAPI with vector search inside PostgreSQL. It is **not live yet**; the demo still runs on Django. Measured with the same book, questions and laptop, on a local database:
+The first version ran on Django. Since December 2026 the live backend is FastAPI, with vector search inside PostgreSQL. Measured with the same book, questions and laptop, on a local database:
 
 | | Django | FastAPI + pgvector |
 |---|---:|---:|
@@ -121,7 +140,7 @@ The backend is being moved to FastAPI with vector search inside PostgreSQL. It i
 | EPUB, DOCX and TXT upload until ready | **9–10 s** | 14–15 s |
 | First words of an answer (median) | no streaming | **1.3 s** |
 
-The slower uploads are a deliberate trade: smaller chunks find the right passage more often, but take longer to embed. [Full results, method and limits](debugging-and-improvements/003-django-vs-fastapi-results.md).
+The slower uploads are a deliberate trade: smaller chunks find the right passage more often, but take longer to embed. On Render's free server, with a tenth of a CPU, a 108,000-word book takes 6 to 7 minutes. [Full results, method and limits](debugging-and-improvements/003-django-vs-fastapi-results.md).
 
 ## Roadmap
 
@@ -131,20 +150,23 @@ The slower uploads are a deliberate trade: smaller chunks find the right passage
 -   Document ingestion
 -   RAG
 -   Chat sessions
+-   Streaming responses
+-   Move to FastAPI + pgvector
 -   Deployment
 
 ### Planned
 
--   Streaming responses
 -   OCR support
 -   Hybrid search
 -   Book summarization
 
 ## Documentation
 
--   ARCHITECTURE.md
--   API.md
--   DEPLOYMENT.md
+-   [Backend: set-up, tests and layout](backend-fastapi/README.md)
+-   [Deployment](docs/deployment.md)
+-   [Migration plan](docs/fastapi-migration-plan.md)
+-   [Bugs found and fixed](bug-fixes/README.md)
+-   [Measurements](debugging-and-improvements/README.md)
 
 ## Author
 

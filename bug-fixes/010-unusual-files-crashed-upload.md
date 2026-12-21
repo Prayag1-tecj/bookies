@@ -1,6 +1,6 @@
 # 010. Some uploads crashed, and scanned PDFs looked fine but were empty
 
-**Status:** Fixed in FastAPI (Phase 4), not merged yet | **Found:** 15 Dec 2026, while recording Django's responses
+**Status:** Fixed in FastAPI (Phase 4), live since 21 Dec 2026 | **Found:** 15 Dec 2026, while recording Django's responses
 
 ## Symptom
 1. A text file saved as UTF-16 (Notepad's "Unicode"), or one containing a null character, gave a 500.
