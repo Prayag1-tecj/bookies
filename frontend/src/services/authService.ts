@@ -1,4 +1,4 @@
-import api, { storeToken, clearToken, getStoredToken } from './api'
+import api, { LOGIN_URL, storeToken, clearToken, getStoredToken } from './api'
 import { WAKE_UP_TIMEOUT_MS } from './serverWakeUp'
 import type { User } from '@/types/auth'
 
@@ -52,7 +52,7 @@ export async function loginRequest(credentials: {
   email: string
   password: string
 }): Promise<User> {
-  const { data } = await api.post<TokenResponse>('/api/auth/login/', {
+  const { data } = await api.post<TokenResponse>(LOGIN_URL, {
     username: credentials.email, // send email value in username field
     password: credentials.password,
   }, { timeout: WAKE_UP_TIMEOUT_MS })
@@ -73,7 +73,7 @@ export async function registerRequest(credentials: {
   }, { timeout: WAKE_UP_TIMEOUT_MS })
 
   // Step 2: Immediately log in to get the token
-  const { data } = await api.post<TokenResponse>('/api/auth/login/', {
+  const { data } = await api.post<TokenResponse>(LOGIN_URL, {
     username: credentials.email,
     password: credentials.password,
   }, { timeout: WAKE_UP_TIMEOUT_MS })

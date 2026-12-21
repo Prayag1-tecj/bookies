@@ -24,6 +24,7 @@ Real problems found in Bookies, what caused them and how they were fixed. Each e
 | 016 | [The migration silently lost the retries when Gemini is busy](016-lost-gemini-retries.md) | Reliability / LLM | Fixed in FastAPI (Phase 8.5), live since 21 Dec 2026 |
 | 017 | [Refreshing any page gave a 404](017-refresh-gives-404.md) | Frontend / hosting | Fixed (Phase 9), live since 21 Dec 2026 |
 | 018 | [The first visitor after a quiet spell could not log in](018-sleeping-server-login-error.md) | Reliability / hosting | Fixed in the frontend (Phase 9), not merged yet |
+| 019 | [A wrong password showed no error](019-wrong-password-no-error.md) | Frontend / error handling | Fixed in the frontend (Phase 9), not merged yet |
 
 ## Template for new entries
 
