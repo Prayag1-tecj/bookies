@@ -276,9 +276,9 @@ One small commit each, measured where that makes sense:
 3. Go live: point Vercel's production build at the new service, then merge `migrate/fastapi` into `main`.
 4. Smoke-test the live site.
 
-The tested service *becomes* production, instead of changing the settings of the old one. What was tested is what goes live, and the old service stays untouched.
+The tested service *becomes* production, instead of changing the settings of the old one. What was tested is what goes live, and the old service is only suspended afterwards.
 
-**Rollback:** Vercel's Instant Rollback to the previous page, which still calls the old Django service. Its old Neon database works again once Neon's monthly quota resets.
+**Rollback:** none to Django. Its address no longer answers, so the live site was already broken before the launch (found 21 Dec 2026).
 **Why:** the switch is short, and the live site is never left broken.
 **Push:** the PR, then the merge.
 

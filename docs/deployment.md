@@ -53,17 +53,17 @@ Environment variables:
    - the upload finishes. Expect minutes, see below.
 
 ## 4. Go live
-The page and the API must change together.
-1. Old Render service: turn auto-deploy **off**. Don't delete it.
-2. Vercel: set `VITE_API_BASE_URL` to the new Render URL for **Production**. Nothing changes until the next build.
-3. Merge the pull request into `main`. Vercel builds the new page, which uses the new API.
-4. New Render service: change the branch to `main`.
-5. Repeat the click-through on the live site.
+The page and the API must change together, so the order matters.
+1. Vercel: set `VITE_API_BASE_URL` to the new Render URL for **Production**. Nothing changes until the next build.
+2. Merge the pull request into `main`. Vercel builds the new page, which uses the new API.
+3. New Render service: change the branch to `main`.
+4. Repeat the click-through on the live site.
+5. Old Render service: **suspend** it, so it uses none of the free hours. Delete it once the new site has run well for a while.
 
-Existing accounts and books are not moved: the database is new, so everyone signs up again.
+Existing accounts and books are not moved: the database is new, so everyone signs up again. Keep the old Neon project until you are sure nobody needs that data.
 
 ## Going back
-In Vercel, use Instant Rollback to the previous production deployment. That page still calls the old Django service. It needs the old Neon project, which works again after its monthly quota resets.
+There is no quick way back to Django, and that was accepted (21 Dec 2026): the address the old page calls (`bookies-backend-91ab`) no longer answers, and its database was paused. So problems after the launch are fixed in the new app. For a bad release later on, Render and Vercel can both roll back to their previous deployment.
 
 ## What to expect on the free plan
 Rehearsed on 15 Dec 2026 in a Linux container limited to Render's free size (512 MB, 0.1 CPU), with the 5 MB test book:
