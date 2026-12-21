@@ -1,7 +1,7 @@
 # Bookies: working notes for Claude
 
-RAG book mentor. React/Vite frontend (Vercel) + **Django REST backend being migrated to FastAPI + pgvector**.
-Work happens on branch `migrate/fastapi`. Never commit to `main`, because it deploys the live site on Render.
+RAG book mentor. React/Vite frontend (Vercel) + **FastAPI + pgvector backend** (Render + Neon), live since 21 Dec 2026.
+Work happens on branch `migrate/fastapi`. Never commit to `main`: merging into it deploys the live site (Vercel and Render).
 
 ## Start of every session
 1. Read the **"Handoff"** section at the bottom of `MIGRATION-JOURNAL.md` (it's private and never committed). Don't read the whole journal.
@@ -16,8 +16,8 @@ Work happens on branch `migrate/fastapi`. Never commit to `main`, because it dep
 - The API contract (URLs and JSON shapes) must stay identical, because the frontend isn't being rewritten.
 
 ## Layout
-- `backend/`: current Django app (`apps/users|books|chat|rag`, `config/`). Python venv: `backend/venv`.
-- `backend-fastapi/`: the new app. Vertical slices `app/features/{auth,books,ingestion,retrieval,chat}` (added phase by phase), plus `app/core/`. Own venv: `backend-fastapi/venv`; setup, run and test commands are in its `README.md`.
+- `backend/`: old Django app, no longer live (removed in Phase 10) (`apps/users|books|chat|rag`, `config/`). Python venv: `backend/venv`.
+- `backend-fastapi/`: the live app. Vertical slices `app/features/{auth,books,ingestion,retrieval,chat}` (added phase by phase), plus `app/core/`. Own venv: `backend-fastapi/venv`; setup, run and test commands are in its `README.md`.
 - `evaluation/`: benchmarks (`benchmark_http.py`, `with_env.py`, `make_fixtures.py`). The private question set and results are git-ignored.
 - `docker-compose.dev.yml`: dev database, Postgres 17 + pgvector 0.8.7 on `127.0.0.1:5433`.
 

@@ -1,6 +1,6 @@
 # Bookies API (FastAPI)
 
-Replaces `backend/` (Django) at cutover. Same URLs and JSON, so the frontend doesn't change.
+The live backend since 21 December 2026. It replaced `backend/` (Django) with the same URLs and JSON.
 
 - `app/main.py`: creates the app and mounts each feature's router
 - `app/core/`: shared code only (settings, database, dependencies)

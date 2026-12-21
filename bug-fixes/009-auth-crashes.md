@@ -1,6 +1,6 @@
 # 009. Two auth requests crashed the server with a 500
 
-**Status:** Fixed in FastAPI (Phase 3), not merged yet | **Found:** 15 Dec 2026, while recording Django's responses
+**Status:** Fixed in FastAPI (Phase 3), live since 21 Dec 2026 | **Found:** 15 Dec 2026, while recording Django's responses
 
 ## Symptom
 Two bad requests that should get a clear 4xx answer got a 500 HTML page:

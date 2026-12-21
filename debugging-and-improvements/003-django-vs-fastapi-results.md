@@ -2,7 +2,7 @@
 
 **Date:** December 15, 2026
 **Category:** Performance Comparison
-**Status:** Measured on a local database. The FastAPI backend is not live yet. The comparison uncovered a reliability problem, which is fixed (section 4).
+**Status:** Measured on a local database. The FastAPI backend is live since December 21, 2026. The comparison uncovered a reliability problem, which is fixed (section 4).
 
 ## 1. How it was measured
 

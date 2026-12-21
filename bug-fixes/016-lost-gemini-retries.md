@@ -1,6 +1,6 @@
 # 016. The migration silently lost the retries when Gemini is busy
 
-**Status:** Fixed in FastAPI (Phase 8.5), not merged yet | **Found:** 15 Dec 2026, by the before/after benchmark
+**Status:** Fixed in FastAPI (Phase 8.5), live since 21 Dec 2026 | **Found:** 15 Dec 2026, by the before/after benchmark
 
 ## Symptom
 In the first full benchmark, **26 of 40 questions failed** with a 503 on FastAPI. Django had answered 40 of 40. All 180 tests passed.

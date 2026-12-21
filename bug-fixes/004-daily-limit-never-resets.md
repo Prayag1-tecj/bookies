@@ -1,6 +1,6 @@
 # 004. The "daily" question limit never resets
 
-**Status:** Fixed in FastAPI (Phase 7), not merged yet | **Found:** 15 Dec 2026, in code review
+**Status:** Fixed in FastAPI (Phase 7), live since 21 Dec 2026 | **Found:** 15 Dec 2026, in code review
 
 ## Symptom
 The app promises 50 questions **a day**. After 50 questions a user is blocked **forever**.
