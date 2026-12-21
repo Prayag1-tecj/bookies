@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import type { Book } from '@/types/book'
 import { buildBookWorkspacePath } from '@/routes/paths'
 import { formatRelativeTime } from '@/utils/formatDate'
+import { failureReason, stageLabel } from '@/utils/bookStage'
 import Badge from '@/components/ui/Badge'
 
 interface BookCardProps {
@@ -34,6 +35,12 @@ function BookCard({ book, onDeleteClick }: BookCardProps) {
 
       <div className="mt-3 min-w-0 flex-1">
         <h3 className="truncate text-sm font-semibold text-gray-100">{book.title}</h3>
+        {book.status === 'processing' && (
+          <p className="mt-1 animate-pulse text-xs text-brand-300">{stageLabel(book.stage)}</p>
+        )}
+        {book.status === 'failed' && (
+          <p className="mt-1 text-xs text-red-400">{failureReason(book)}</p>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">

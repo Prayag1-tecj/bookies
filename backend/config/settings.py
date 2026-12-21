@@ -126,7 +126,8 @@ DATABASES = {
     "default": dj_database_url.parse(
         os.getenv("DATABASE_URL"),
         conn_max_age=600,
-        ssl_require=True,
+        # Cloud databases need SSL; a local dev Postgres usually has none.
+        ssl_require=os.getenv("DB_SSL_REQUIRE", "True") == "True",
     )
 }
 

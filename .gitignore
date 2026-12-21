@@ -1,11 +1,15 @@
 # Python
 backend/venv/
+backend-fastapi/venv/
+.pytest_cache/
 __pycache__/
 *.py[cod]
 *.pyc
 
 # Environment
 .env
+.env.*
+!.env.example
 backend/.env
 
 # React
@@ -30,6 +34,9 @@ backend/db.sqlite3
 
 #Uploaded Media
 backend/media/
+
+#Downloaded embedding model
+backend-fastapi/embedding-model/
 #Codex
 CODEX.md
 
@@ -37,3 +44,5 @@ CODEX.md
 evaluation/questions.json
 evaluation/smoke_questions.json
 evaluation/smoke-results.json
+evaluation/results/
+evaluation/fixtures/

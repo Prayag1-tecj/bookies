@@ -1,0 +1,23 @@
+# Local development database: PostgreSQL 17 + pgvector 0.8.7 (same versions as the cloud free tiers).
+# The password comes from the git-ignored backend/.env.dev (DEV_DB_PASSWORD).
+#
+#   docker compose --env-file backend/.env.dev -f docker-compose.dev.yml up -d     # start
+#   docker compose --env-file backend/.env.dev -f docker-compose.dev.yml down      # stop (data is kept)
+#   docker compose --env-file backend/.env.dev -f docker-compose.dev.yml down -v   # stop and DELETE the data
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17
+    container_name: bookies-dev-db
+    environment:
+      POSTGRES_USER: bookies
+      POSTGRES_PASSWORD: ${DEV_DB_PASSWORD:?set DEV_DB_PASSWORD in backend/.env.dev}
+      POSTGRES_DB: bookies_dev
+    ports:
+      - "127.0.0.1:5433:5432"   # 5433 so it never clashes with a Postgres installed on Windows
+    volumes:
+      - bookies-dev-data:/var/lib/postgresql/data
+      - ./docker/dev-db-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    restart: unless-stopped
+
+volumes:
+  bookies-dev-data:

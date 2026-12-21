@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Upload, BookMarked } from 'lucide-react'
 import { fetchBooks, deleteBook } from '@/services/bookService'
 import type { Book } from '@/types/book'
+import { errorMessage } from '@/utils/errorMessage'
 import BookCard from '@/components/books/BookCard'
 import SearchInput from '@/components/ui/SearchInput'
 import Button from '@/components/ui/Button'
@@ -10,6 +11,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import UploadModal from '@/components/upload/UploadModal'
 import Spinner from '@/components/ui/Spinner'
 import ErrorBanner from '@/components/ui/ErrorBanner'
+
+const POLL_INTERVAL_MS = 2000
 
 function BooksPage() {
   const [books, setBooks] = useState<Book[]>([])
@@ -25,14 +28,41 @@ function BooksPage() {
     try {
       const data = await fetchBooks()
       setBooks(data)
-    } catch {
-      setError('Failed to load your books. Please try again.')
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to load your books. Please try again.'))
     } finally {
       setIsLoading(false)
     }
   }, [])
 
   useEffect(() => { loadBooks() }, [loadBooks])
+
+  // The server processes books in the background, so ask for news until every book is done.
+  const isAnyProcessing = books.some((b) => b.status === 'processing')
+
+  useEffect(() => {
+    if (!isAnyProcessing) return
+    let isActive = true
+    let timeout: number
+
+    const poll = async () => {
+      try {
+        const latest = await fetchBooks()
+        if (!isActive) return
+        // Only updates: a book added or deleted during this request must stay as it is here.
+        setBooks((prev) => prev.map((b) => latest.find((l) => l.id === b.id) ?? b))
+      } catch {
+        // The next round tries again
+      }
+      if (isActive) timeout = window.setTimeout(poll, POLL_INTERVAL_MS)
+    }
+
+    timeout = window.setTimeout(poll, POLL_INTERVAL_MS)
+    return () => {
+      isActive = false
+      window.clearTimeout(timeout)
+    }
+  }, [isAnyProcessing])
 
   const handleConfirmDelete = async () => {
     if (!bookToDelete) return
@@ -41,16 +71,21 @@ function BooksPage() {
       await deleteBook(bookToDelete.id)
       setBooks((prev) => prev.filter((b) => b.id !== bookToDelete.id))
       setBookToDelete(null)
-    } catch {
-      setError('Failed to delete the book. Please try again.')
+    } catch (err) {
+      setError(errorMessage(err, 'Failed to delete the book. Please try again.'))
       setBookToDelete(null)
     } finally {
       setIsDeleting(false)
     }
   }
 
-  const handleUploadSuccess = (newBook: Book) => {
+  const handleUploaded = useCallback((newBook: Book) => {
     setBooks((prev) => [newBook, ...prev])
+  }, [])
+
+  const handleDiscardFailed = async (bookId: string) => {
+    await deleteBook(bookId)
+    setBooks((prev) => prev.filter((b) => b.id !== bookId))
   }
 
   return (
@@ -112,7 +147,9 @@ function BooksPage() {
       <UploadModal
         isOpen={isUploadModalOpen}
         onClose={() => setIsUploadModalOpen(false)}
-        onUploadSuccess={handleUploadSuccess}
+        books={books}
+        onUploaded={handleUploaded}
+        onDiscardFailed={handleDiscardFailed}
       />
     </div>
   )

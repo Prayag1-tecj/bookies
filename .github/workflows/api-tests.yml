@@ -1,0 +1,60 @@
+# Runs the FastAPI tests on every push. Gemini is faked, so no secrets are needed.
+name: API tests
+
+on: push
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces the run that is still going.
+concurrency:
+  group: api-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend-fastapi
+
+    services:
+      db:
+        image: pgvector/pgvector:0.8.7-pg17 # same as docker-compose.dev.yml
+        env:
+          POSTGRES_DB: bookies
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h localhost"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+
+    env: # a throwaway database, so these are not secrets
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bookies
+      DB_SSL_REQUIRE: "False"
+      SECRET_KEY: only-used-by-the-tests-in-github-actions
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend-fastapi/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+
+      # 87 MB, so it is downloaded once and then kept.
+      - uses: actions/cache@v6
+        id: model
+        with:
+          path: backend-fastapi/embedding-model
+          key: embedding-model-${{ hashFiles('backend-fastapi/app/features/ingestion/embedder.py') }}
+      - name: Download the embedding model
+        if: steps.model.outputs.cache-hit != 'true'
+        run: python -c "from app.features.ingestion.embedder import load_model; load_model()"
+
+      - run: python -m pytest -q -rs # -rs: say which tests were skipped, and why

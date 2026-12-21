@@ -3,6 +3,8 @@ import { X } from 'lucide-react'
 import { validateFile } from '@/utils/fileValidation'
 import { uploadBook } from '@/services/bookService'
 import type { Book } from '@/types/book'
+import { failureReason } from '@/utils/bookStage'
+import { errorMessage } from '@/utils/errorMessage'
 import DropZone from './DropZone'
 import UploadFileItem, { type StagedFile } from './UploadFileItem'
 import Button from '@/components/ui/Button'
@@ -10,13 +12,31 @@ import Button from '@/components/ui/Button'
 interface UploadModalProps {
   isOpen: boolean
   onClose: () => void
-  onUploadSuccess: (book: Book) => void
+  books: Book[] // kept up to date by the page while books are being processed
+  onUploaded: (book: Book) => void
+  onDiscardFailed: (bookId: string) => Promise<void>
 }
 
-function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
-  const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([])
+// Once the server has the file, the book itself says how far it is.
+function withBookProgress(staged: StagedFile, books: Book[]): StagedFile {
+  const book = books.find((b) => b.id === staged.bookId)
+  if (!book) return staged
+  if (book.status === 'processing') return { ...staged, status: 'processing', stage: book.stage }
+  if (book.status === 'failed') {
+    return { ...staged, status: 'error', errorMessage: failureReason(book) }
+  }
+  return { ...staged, status: 'success' }
+}
 
-  const isProcessing = stagedFiles.some((f) => f.status === 'uploading' || f.status === 'processing')
+function UploadModal({ isOpen, onClose, books, onUploaded, onDiscardFailed }: UploadModalProps) {
+  const [files, setStagedFiles] = useState<StagedFile[]>([])
+  const stagedFiles = files.map((f) => withBookProgress(f, books))
+
+  // Closing during the transfer would hide it; after that, the server works on its own.
+  const isUploading = stagedFiles.some(
+    (f) => f.status === 'uploading' || (f.status === 'processing' && !f.bookId)
+  )
+  const isProcessing = stagedFiles.some((f) => f.status === 'processing' && f.bookId)
   const hasCompletedUploads = stagedFiles.length > 0 && stagedFiles.every((f) => f.status === 'success')
 
   useEffect(() => {
@@ -36,7 +56,7 @@ function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
     setStagedFiles((prev) =>
       prev.map((f) =>
         f.id === staged.id
-          ? { ...f, status: 'uploading', progress: 0, errorMessage: undefined }
+          ? { ...f, status: 'uploading', progress: 0, errorMessage: undefined, bookId: undefined }
           : f
       )
     )
@@ -57,32 +77,31 @@ function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
     })
       .then((newBook) => {
         setStagedFiles((prev) =>
-          prev.map((f) => (f.id === staged.id ? { ...f, status: 'success', progress: 100 } : f))
+          prev.map((f) =>
+            f.id === staged.id
+              ? { ...f, status: 'processing', progress: 100, bookId: newBook.id }
+              : f
+          )
         )
-        onUploadSuccess(newBook)
+        onUploaded(newBook)
       })
       .catch((err) => {
-        let errorMessage = 'Something went wrong while preparing your book. Please try again.'
-        if (err?.response?.status === 400) {
-          const data = err.response.data
-          errorMessage = data?.error ?? errorMessage
-        } else if (err?.code === 'ECONNABORTED') {
-          errorMessage = 'Processing is taking longer than expected. Refresh your library before trying again.'
-        } else if (!err?.response) {
-          errorMessage = 'Cannot reach the server. Check your connection and try again.'
-        }
+        const message = errorMessage(
+          err,
+          'Something went wrong while uploading your book. Please try again.'
+        )
         setStagedFiles((prev) =>
           prev.map((f) =>
-            f.id === staged.id ? { ...f, status: 'error', errorMessage } : f
+            f.id === staged.id ? { ...f, status: 'error', errorMessage: message } : f
           )
         )
       })
   }
 
-  const handleFilesSelected = (files: File[]) => {
-    if (isProcessing) return
+  const handleFilesSelected = (selected: File[]) => {
+    if (isUploading) return
 
-    const newStaged: StagedFile[] = files.map((file) => {
+    const newStaged: StagedFile[] = selected.map((file) => {
       const validation = validateFile(file)
       return {
         id: `${file.name}-${file.size}-${Date.now()}-${Math.random()}`,
@@ -96,19 +115,28 @@ function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
     newStaged.filter((f) => f.status === 'pending').forEach(startUpload)
   }
 
-  const handleRetry = (id: string) => {
-    if (isProcessing) return
+  const handleRetry = async (id: string) => {
+    if (isUploading) return
     const target = stagedFiles.find((f) => f.id === id)
-    if (target) startUpload(target)
+    if (!target) return
+    if (target.bookId) {
+      // The failed attempt still takes one of the user's book slots
+      try {
+        await onDiscardFailed(target.bookId)
+      } catch {
+        // Already gone, or the upload below reports the real problem
+      }
+    }
+    startUpload(target)
   }
 
   const handleRemove = (id: string) => {
-    if (isProcessing) return
+    if (isUploading) return
     setStagedFiles((prev) => prev.filter((f) => f.id !== id))
   }
 
   const handleClose = () => {
-    if (isProcessing) return
+    if (isUploading) return
     setStagedFiles([])
     onClose()
   }
@@ -126,7 +154,7 @@ function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
           <h2 className="text-base font-semibold text-white">Upload Books</h2>
           <button
             onClick={handleClose}
-            disabled={isProcessing}
+            disabled={isUploading}
             className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-surface-subtle hover:text-gray-200 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="Close"
           >
@@ -135,7 +163,7 @@ function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
         </div>
 
         <div className="mt-4">
-          <DropZone onFilesSelected={handleFilesSelected} disabled={isProcessing || hasCompletedUploads} />
+          <DropZone onFilesSelected={handleFilesSelected} disabled={isUploading || hasCompletedUploads} />
         </div>
 
         {stagedFiles.length > 0 && (
@@ -146,15 +174,26 @@ function UploadModal({ isOpen, onClose, onUploadSuccess }: UploadModalProps) {
                 staged={staged}
                 onRemove={handleRemove}
                 onRetry={handleRetry}
-                disabled={isProcessing || hasCompletedUploads}
+                disabled={isUploading || hasCompletedUploads}
               />
             ))}
           </div>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" onClick={handleClose} disabled={isProcessing}>
-            {isProcessing ? 'Processing...' : hasCompletedUploads ? 'Ready to chat!' : 'Done'}
+        <div className="mt-5 flex items-center justify-end gap-3">
+          {isProcessing && !isUploading && (
+            <p className="flex-1 text-xs text-gray-500">
+              You can close this window. Your library shows the progress.
+            </p>
+          )}
+          <Button variant="secondary" onClick={handleClose} disabled={isUploading}>
+            {isUploading
+              ? 'Uploading...'
+              : isProcessing
+                ? 'Close'
+                : hasCompletedUploads
+                  ? 'Ready to chat!'
+                  : 'Done'}
           </Button>
         </div>
       </div>
