@@ -31,15 +31,18 @@ function MessageList({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length, isTyping])
 
-  // A growing answer keeps the view at the bottom, unless the reader scrolled up
+  // A growing answer keeps the view at the bottom, unless the reader scrolled up. Not smoothly:
+  // the answer grows many times a second, and each time a smooth scroll would start again.
   useEffect(() => {
-    if (isFollowing.current) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (isFollowing.current) bottomRef.current?.scrollIntoView()
   }, [messages])
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget
-    if (scrollTop < lastScrollTop.current) isFollowing.current = false
-    else if (scrollHeight - scrollTop - clientHeight < 40) isFollowing.current = true
+    const toBottom = scrollHeight - scrollTop - clientHeight
+    // At the very bottom, the view only moved up because the text got shorter (finished Markdown)
+    if (scrollTop < lastScrollTop.current && toBottom > 1) isFollowing.current = false
+    else if (toBottom < 40) isFollowing.current = true
     lastScrollTop.current = scrollTop
   }
 

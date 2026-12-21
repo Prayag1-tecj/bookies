@@ -11,6 +11,7 @@ import {
 } from '@/routes/paths'
 import { errorMessage } from '@/utils/errorMessage'
 import { questionResetTime } from '@/utils/questionReset'
+import { createTypewriter } from '@/utils/typewriter'
 import type { Book } from '@/types/book'
 import type { ChatSession, Message } from '@/types/chat'
 import SessionSidebar from '@/components/chat/SessionSidebar'
@@ -154,9 +155,7 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
       createdAt: new Date().toISOString(),
     }
     const answerId = `temp-ai-${Date.now()}`
-    let answer = ''
-    const showText = (piece: string) => {
-      answer += piece
+    const typewriter = createTypewriter((answer) => {
       const answerMsg: Message = {
         id: answerId,
         sessionId: activeSessionId,
@@ -167,20 +166,18 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
       }
       setIsTyping(false)
       setMessages((prev) => [...prev.filter((m) => m.id !== answerId), answerMsg])
-    }
-
-    // The half answer stays visible until the first piece of the new one replaces it
-    const startOver = () => {
-      answer = ''
-    }
+    })
 
     const reading = new AbortController()
     answerReading.current = reading
+    reading.signal.addEventListener('abort', typewriter.stop)
     setMessages((prev) => [...prev, tempUserMsg])
     setIsTyping(true)
 
     try {
-      await streamAnswer(activeSessionId, text, showText, startOver, reading.signal)
+      await streamAnswer(activeSessionId, text, typewriter.write, typewriter.startOver, reading.signal)
+      await typewriter.finished()
+      if (reading.signal.aborted) return // another chat is open now
 
       setMessages((prev) => prev.map((m) => (m.id === answerId ? { ...m, status: 'sent' } : m)))
       // Backend auto-renames "New Chat" sessions to the first question
@@ -192,6 +189,7 @@ function BookWorkspaceLayout({ bookId, initialSessionId }: BookWorkspaceLayoutPr
         )
       )
     } catch (err: unknown) {
+      typewriter.stop()
       if (reading.signal.aborted) return // another chat is open now
       // A failed answer is not saved, so the part that arrived goes away too
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id && m.id !== answerId))
